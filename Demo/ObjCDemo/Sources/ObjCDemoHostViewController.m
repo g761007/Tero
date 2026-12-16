@@ -59,6 +59,14 @@
         configuration.floatingGlassShadowOpacity = 0.08;
         configuration.floatingGlassContentInsets = UIEdgeInsetsMake(0, 2, 0, 2);
     }
+    // 外框圓點掛在圖示右下（`--outlined-badges`）。同樣是為了讓 source drop 編到 badge… 轉發屬性，
+    // 包括 TeroTabBadgeAnchor。按 Badge 按鈕才看得到。
+    if ([NSProcessInfo.processInfo.arguments containsObject:@"--outlined-badges"]) {
+        configuration.badgeDotSize = CGSizeMake(6, 6);
+        configuration.badgeBorderWidth = 1;
+        configuration.badgeBorderColor = UIColor.systemBackgroundColor;
+        configuration.badgeAnchor = TeroTabBadgeAnchorBottomTrailing;
+    }
 
     self.tabController = [[TeroTabBarController alloc] initWithConfiguration:configuration];
     self.tabController.delegate = self;
