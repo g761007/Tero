@@ -2,7 +2,7 @@
 
 Notable changes to Tero, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow the rules in the README's [API stability](README.md#api-stability) section.
 
-## [Unreleased]
+## [2.3.0] - 2026-12-16
 
 ### Added
 
@@ -73,6 +73,7 @@ FloatingGlass can draw its capsules with a blur instead of Liquid Glass, and giv
 
 First release from this repository.
 
+[2.3.0]: https://github.com/g761007/Tero/compare/2.2.0...2.3.0
 [2.2.0]: https://github.com/g761007/Tero/compare/2.1.3...2.2.0
 [2.1.3]: https://github.com/g761007/Tero/compare/2.1.2...2.1.3
 [2.1.2]: https://github.com/g761007/Tero/compare/2.1.1...2.1.2
