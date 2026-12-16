@@ -127,7 +127,7 @@ The rest of this README is the full reference.
 |---|---|
 | Compatibility | [Requirements](#requirements) |
 | Installation and Swift / Objective-C integration | [Installation](#installation) · [Swift](#swift) · [Objective-C](#objective-c) |
-| Tab customisation | [Custom tab content](#custom-tab-content) · [The selection capsule](#the-selection-capsule) · [Bar material](#bar-material) · [Per-screen bar appearance](#per-screen-bar-appearance) |
+| Tab customisation | [Custom tab content](#custom-tab-content) · [The selection capsule](#the-selection-capsule) · [Bar material](#bar-material) · [Badges](#badges) · [Per-screen bar appearance](#per-screen-bar-appearance) |
 | Interactive transitions | [Transition motion](#transition-motion) · [Swipe selection](#swipe-selection) · [Long press](#long-press) |
 | Scroll-aware navigation | [Scroll-driven collapse](#scroll-driven-collapse) · [Collapsing](#collapsing) |
 | Navigation container | [Navigation container](#navigation-container) · [Top chrome](#top-chrome) · [Mirroring a `UINavigationItem`](#mirroring-a-uinavigationitem) |
@@ -344,6 +344,26 @@ configuration.floatingGlassAppearance.contentInsets = UIEdgeInsets(top: 0, left:
 - **Content insets.** Left and right are physical, as with Classic's `contentInsets`. They scale with the bar when it minimizes, and a tap that lands in them goes to the nearest tab rather than through the bar.
 
 The rim and the shadow work with either material, Reduce Transparency included, and follow the capsules frame by frame while the bar minimizes. Classic draws neither. The selection capsule is unaffected: a `.glass` selection stays visible over a blur — more so than over Liquid Glass, which it partly merges into — and the lens still appears while it moves.
+
+### Badges
+
+Badges come in two styles, `.dot()` and `.value(_:)`, and share one `badgeAppearance`: colours, font, the dot's diameter, the value badge's minimum size and insets, where the badge hangs, and an outline. A badge's own `backgroundColor`, `textColor`, `font`, `minimumSize` and `offset` win over the appearance.
+
+~~~swift
+// a 6pt dot at the icon's bottom trailing corner, with a 1pt outline in the page colour
+configuration.badgeAppearance.dotSize = CGSize(width: 6, height: 6)
+configuration.badgeAppearance.backgroundColor = UIColor(red: 0.816, green: 0.141, blue: 0.141, alpha: 1)
+configuration.badgeAppearance.anchor = .bottomTrailing        // default .topTrailing
+configuration.badgeAppearance.borderWidth = 1                 // 0 = no outline
+configuration.badgeAppearance.borderColor = pageBackgroundColor
+configuration.badgeAppearance.offset = CGPoint(x: 0, y: 0)    // fine-tuning from the anchor
+~~~
+
+- **Anchor.** The badge is centred on the icon's trailing (or leading) edge, with 35% of its height past the top (or bottom) edge. Leading and trailing mirror in right-to-left layouts, and so does `offset.x`. A tab without an icon anchors to the middle half of the item. The anchor follows the icon while the bar minimizes, and the badge keeps its size.
+- **Outline.** It is drawn outside the badge, so a 6pt dot with a 1pt outline is 8pt across and the dot itself still sits on the anchor. In the colour of what is behind the bar it reads as a gap cut into the icon's stroke. Value badges get it too.
+- **Bounds.** The badge, outline included, is kept inside its item, so a large `offset` stops at the item's edge rather than drawing outside the bar.
+
+With none of `anchor`, `borderWidth` and `borderColor` set, badges look and sit exactly as they did before 2.3. There is no hook for a badge view of your own: when a design needs more than this, draw the badge inside the tab's [custom content](#custom-tab-content).
 
 ### Transition motion
 
@@ -679,13 +699,14 @@ Read the current configuration with `currentConfiguration()` — a **method** ra
 | `compact` / `regular` | the visible-item limit for each (including More, excluding the action slot) | ✅ |
 | `normalTintColor` / `selectedTintColor` | tint colours (forwarded to `itemAppearance`) | ✅ |
 | `morePresentationStyle` / `moreItem` | how More is presented, and its appearance | ✅ |
-| `itemAppearance` / `badgeAppearance` | item and badge detail | Swift only |
+| `itemAppearance` | item detail | Swift only |
+| `badgeAppearance` | badge detail | ✅ (see below) |
 | `classicAppearance` / `floatingGlassAppearance` | per-style detail | ✅ (see below) |
 | `scrollConfiguration` | scroll behaviour and thresholds | ✅ (see below) |
 | `motion` | transition durations, springs and fallbacks | ✅ (see below) |
 | `swipeSelectionMode` | how swipe selection works | ✅ |
 
-`motion`, `scrollConfiguration`, `classicAppearance` and `floatingGlassAppearance` are Swift-only value types; Objective-C reaches them through prefixed forwarding properties on `TeroTabBarConfiguration` — ten `motion*`, five `scroll*`, seven `classic*` and twenty-five `floatingGlass*`, one per field:
+`motion`, `scrollConfiguration`, `classicAppearance`, `floatingGlassAppearance` and `badgeAppearance` are Swift-only value types; Objective-C reaches them through prefixed forwarding properties on `TeroTabBarConfiguration` — ten `motion*`, five `scroll*`, seven `classic*`, twenty-five `floatingGlass*` and ten `badge*`, one per field:
 
 ~~~objc
 configuration.motionSelectionDuration = 0.5;
@@ -705,9 +726,13 @@ configuration.floatingGlassTintColor = UIColor.systemPinkColor;
 configuration.floatingGlassMaterial = TeroFloatingGlassMaterialBlur;
 configuration.floatingGlassRimWidth = 1;
 configuration.floatingGlassRimColors = @[UIColor.whiteColor, [UIColor.whiteColor colorWithAlphaComponent:0.2]];
+configuration.badgeDotSize = CGSizeMake(6, 6);
+configuration.badgeAnchor = TeroTabBadgeAnchorBottomTrailing;
+configuration.badgeBorderWidth = 1;
+configuration.badgeBorderColor = pageBackgroundColor;
 ~~~
 
-`itemAppearance` and `badgeAppearance` have no forwarding entry point beyond the two tint colours. When you need that detail from Objective-C, build the `TeroTabBarConfiguration` on the Swift side and hand it over.
+`itemAppearance` has no forwarding entry point beyond the two tint colours. When you need that detail from Objective-C, build the `TeroTabBarConfiguration` on the Swift side and hand it over.
 
 **`floatingGlassAppearance.bottomInset` is measured from the screen edge**, not stacked on top of the safe area, and its default of 21 puts the bar where the system's own floating tab bar sits. The inset that child screens clear follows it: the part of the bar inside the home indicator band is already in the window's own safe area and is not counted twice.
 
@@ -745,7 +770,7 @@ cd Demo/ObjCDemo && xcodegen generate && open ObjCDemo.xcodeproj
 
 Demo project files are generated with [XcodeGen](https://github.com/yonaskolb/XcodeGen); the repository keeps only `project.yml`.
 
-The demos accept launch arguments so screenshots can be automated: `--badges`, `--many-tabs`, `--style=floatingGlass`, `--state=minimized`, `--scrolled=300`, `--swipe=drag`, `--reset-settings`, `--instagram`, `--frosted`.
+The demos accept launch arguments so screenshots can be automated: `--badges`, `--many-tabs`, `--style=floatingGlass`, `--state=minimized`, `--scrolled=300`, `--swipe=drag`, `--reset-settings`, `--instagram`, `--frosted`, and in the Objective-C demo `--outlined-badges`.
 
 **Settings persist across launches.** The Interaction Lab's motion preset, tab count, gesture mode and seven slider values, along with the main screen's swipe mode and style, are written to `UserDefaults` so you do not have to dial them in again. Three rules:
 
