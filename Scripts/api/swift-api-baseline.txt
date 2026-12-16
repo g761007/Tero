@@ -34,6 +34,7 @@
 @objc public enum TeroChromeScrollBehavior: Int
 @objc public enum TeroFloatingGlassMaterial: Int
 @objc public enum TeroNavigationButtonMaterial: Int
+@objc public enum TeroTabBadgeAnchor: Int
 @objc public enum TeroTabBadgeStyle: Int
 @objc public enum TeroTabBarPresentationState: Int
 @objc public enum TeroTabBarScrollBehavior: Int
@@ -72,6 +73,16 @@
 @objc public static func defaultConfiguration() -> TeroTabBarConfiguration
 @objc public static let primaryHeight: CGFloat = 44
 @objc public var backButtonImage: UIImage?
+@objc public var badgeAnchor: TeroTabBadgeAnchor
+@objc public var badgeBackgroundColor: UIColor
+@objc public var badgeBorderColor: UIColor
+@objc public var badgeBorderWidth: CGFloat
+@objc public var badgeContentInsets: UIEdgeInsets
+@objc public var badgeDotSize: CGSize
+@objc public var badgeFont: UIFont
+@objc public var badgeMinimumSize: CGSize
+@objc public var badgeOffset: CGPoint
+@objc public var badgeTextColor: UIColor
 @objc public var buttonTitleColor: UIColor?
 @objc public var chromeCollapseDistance: CGFloat = 120
 @objc public var chromeScrollBehavior: TeroChromeScrollBehavior = .hidePrimary
@@ -184,6 +195,10 @@ TeroFloatingGlassMaterial.case liquidGlass
 TeroNavigationButtonMaterial.case automatic
 TeroNavigationButtonMaterial.case glass
 TeroNavigationButtonMaterial.case plain
+TeroTabBadgeAnchor.case bottomLeading
+TeroTabBadgeAnchor.case bottomTrailing
+TeroTabBadgeAnchor.case topLeading
+TeroTabBadgeAnchor.case topTrailing
 TeroTabBadgeStyle.case dot
 TeroTabBadgeStyle.case value
 TeroTabBarPresentationState.case expanded
@@ -274,6 +289,7 @@ public var actionSize: CGSize = CGSize(width: 44, height: 44)
 public var actionSize: CGSize = CGSize(width: 56, height: 56)
 public var actionSpacing: CGFloat = 8
 public var allowsInterruptibleTransition: Bool = true
+public var anchor: TeroTabBadgeAnchor = .topTrailing
 public var backgroundColor: UIColor = .systemBackground
 public var backgroundColor: UIColor = .systemRed
 public var backgroundColor: UIColor?
@@ -284,6 +300,8 @@ public var behavior: TeroTabBarScrollBehavior = .none
 public var blurEffectStyle: UIBlurEffect.Style = .systemChromeMaterial
 public var blurEffectStyle: UIBlurEffect.Style = .systemUltraThinMaterial
 public var blurFillColor: UIColor?
+public var borderColor: UIColor = .systemBackground
+public var borderWidth: CGFloat = 0
 public var bottomInset: CGFloat = 21
 public var classicAppearance = TeroClassicTabBarAppearance()
 public var contentInsets: UIEdgeInsets = .zero

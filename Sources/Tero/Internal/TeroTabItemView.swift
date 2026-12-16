@@ -336,7 +336,7 @@ internal final class TeroTabItemView: UIButton {
         layoutBadge(anchoredTo: hasImage ? contentFrame : bounds.insetBy(dx: bounds.width / 4, dy: 0))
     }
 
-    /// Badge 掛在內容的上緣外側角落；RTL 時水平鏡像。
+    /// Badge 掛在內容的一角（`TeroTabBadgeAnchor`）；RTL 時水平鏡像。
     ///
     /// 錨點取的是內容**未縮放**的版面矩形：Badge 不隨 Icon 的轉場縮放起伏，
     /// 否則 `999+` 這種長 Badge 在每次切換時都會抖一下。
@@ -344,20 +344,27 @@ internal final class TeroTabItemView: UIButton {
         guard !badgeView.isHidden, let resolved = badgeView.resolved else { return }
 
         let isRTL = layoutDirection == .rightToLeft
-        let anchorX = isRTL ? anchor.minX : anchor.maxX
+        let isTrailing = resolved.anchor == .topTrailing || resolved.anchor == .bottomTrailing
+        let isTop = resolved.anchor == .topTrailing || resolved.anchor == .topLeading
+        let anchorX = (isTrailing != isRTL) ? anchor.maxX : anchor.minX
         let offsetX = isRTL ? -resolved.offset.x : resolved.offset.x
         let size = resolved.size
 
-        // 與內容上緣略為重疊，而不是以上緣為中心——後者會讓 Badge 一半跑到 Bar 外面。
+        // 與內容的上緣（或下緣）略為重疊，而不是以邊緣為中心——後者會讓 Badge 一半跑到 Bar 外面。
         let rawX = anchorX - size.width / 2 + offsetX
-        let rawY = anchor.minY - size.height * 0.35 + resolved.offset.y
+        let rawY = (isTop ? anchor.minY - size.height * 0.35 : anchor.maxY - size.height * 0.65)
+            + resolved.offset.y
 
-        // 夾在 Item 自己的 bounds 內，Badge 才不會被畫到 Bar 之外。
+        // 外框畫在圓點外側，位置仍以圓點本身對齊錨點。
+        let border = resolved.borderWidth
+        let outer = resolved.outerSize
+
+        // 夾在 Item 自己的 bounds 內（連外框一起），Badge 才不會被畫到 Bar 之外。
         badgeView.frame = CGRect(
-            x: rawX.clamped(to: 0...max(0, bounds.width - size.width)).rounded(),
-            y: rawY.clamped(to: 0...max(0, bounds.height - size.height)).rounded(),
-            width: size.width,
-            height: size.height
+            x: (rawX - border).clamped(to: 0...max(0, bounds.width - outer.width)).rounded(),
+            y: (rawY - border).clamped(to: 0...max(0, bounds.height - outer.height)).rounded(),
+            width: outer.width,
+            height: outer.height
         )
     }
 }
