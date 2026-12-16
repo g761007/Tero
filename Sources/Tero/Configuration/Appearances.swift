@@ -89,7 +89,18 @@ public struct TeroTabBadgeAppearance {
     /// `.dot` 樣式的直徑。
     public var dotSize: CGSize = CGSize(width: 8, height: 8)
     public var contentInsets: UIEdgeInsets = UIEdgeInsets(top: 2, left: 5, bottom: 2, right: 5)
+    /// 在 `anchor` 算出的位置上再位移。x 正值往後緣（RTL 時鏡像），y 正值往下。
     public var offset: CGPoint = .zero
+    /// Badge 掛在圖示的哪個角。
+    public var anchor: TeroTabBadgeAnchor = .topTrailing
+    /// 外框寬度，兩種 Style 共用。0（預設）代表沒有外框。
+    ///
+    /// 外框畫在 Badge **外側**：圓點或文字底的尺寸不變，整個 Badge 每邊多 `borderWidth`，
+    /// 位置仍以圓點本身對齊錨點。外框色取 Bar 底下的背景色，看起來就像在圖示的筆畫上
+    /// 切出一道縫。
+    public var borderWidth: CGFloat = 0
+    /// 外框顏色。只在 `borderWidth` 大於 0 時生效。
+    public var borderColor: UIColor = .systemBackground
 
     public init() {}
 }

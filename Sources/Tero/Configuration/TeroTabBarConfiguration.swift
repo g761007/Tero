@@ -351,6 +351,70 @@ public final class TeroTabBarConfiguration: NSObject, NSCopying {
         set { floatingGlassAppearance.contentInsets = newValue }
     }
 
+    // MARK: - Objective-C 便捷代理：badgeAppearance
+    //
+    // 與 floatingGlass… 同一種做法：一個欄位一個轉發屬性，名稱帶 `badge` 前綴。
+
+    /// 轉發至 `badgeAppearance.backgroundColor`。
+    @objc public var badgeBackgroundColor: UIColor {
+        get { badgeAppearance.backgroundColor }
+        set { badgeAppearance.backgroundColor = newValue }
+    }
+
+    /// 轉發至 `badgeAppearance.textColor`。
+    @objc public var badgeTextColor: UIColor {
+        get { badgeAppearance.textColor }
+        set { badgeAppearance.textColor = newValue }
+    }
+
+    /// 轉發至 `badgeAppearance.font`。
+    @objc public var badgeFont: UIFont {
+        get { badgeAppearance.font }
+        set { badgeAppearance.font = newValue }
+    }
+
+    /// 轉發至 `badgeAppearance.minimumSize`。
+    @objc public var badgeMinimumSize: CGSize {
+        get { badgeAppearance.minimumSize }
+        set { badgeAppearance.minimumSize = newValue }
+    }
+
+    /// 轉發至 `badgeAppearance.dotSize`。
+    @objc public var badgeDotSize: CGSize {
+        get { badgeAppearance.dotSize }
+        set { badgeAppearance.dotSize = newValue }
+    }
+
+    /// 轉發至 `badgeAppearance.contentInsets`。
+    @objc public var badgeContentInsets: UIEdgeInsets {
+        get { badgeAppearance.contentInsets }
+        set { badgeAppearance.contentInsets = newValue }
+    }
+
+    /// 轉發至 `badgeAppearance.offset`。
+    @objc public var badgeOffset: CGPoint {
+        get { badgeAppearance.offset }
+        set { badgeAppearance.offset = newValue }
+    }
+
+    /// 轉發至 `badgeAppearance.anchor`。
+    @objc public var badgeAnchor: TeroTabBadgeAnchor {
+        get { badgeAppearance.anchor }
+        set { badgeAppearance.anchor = newValue }
+    }
+
+    /// 轉發至 `badgeAppearance.borderWidth`。
+    @objc public var badgeBorderWidth: CGFloat {
+        get { badgeAppearance.borderWidth }
+        set { badgeAppearance.borderWidth = newValue }
+    }
+
+    /// 轉發至 `badgeAppearance.borderColor`。
+    @objc public var badgeBorderColor: UIColor {
+        get { badgeAppearance.borderColor }
+        set { badgeAppearance.borderColor = newValue }
+    }
+
     @objc public override init() {
         self.compact = TeroTabLayoutConfiguration()
         self.regular = TeroTabLayoutConfiguration()

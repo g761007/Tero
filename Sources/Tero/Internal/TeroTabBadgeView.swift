@@ -13,6 +13,10 @@ internal final class TeroTabBadgeView: UIView {
         internal var font: UIFont
         internal var size: CGSize
         internal var offset: CGPoint
+        /// 以下三項只有預設外觀能設，單一 Badge 沿用。
+        internal var anchor: TeroTabBadgeAnchor
+        internal var borderWidth: CGFloat
+        internal var borderColor: UIColor
         internal var text: String?
         internal var spokenValue: String?
 
@@ -21,6 +25,9 @@ internal final class TeroTabBadgeView: UIView {
             textColor = badge.textColor ?? defaults.textColor
             font = badge.font ?? defaults.font
             offset = badge.offset == .zero ? defaults.offset : badge.offset
+            anchor = defaults.anchor
+            borderWidth = max(0, defaults.borderWidth)
+            borderColor = defaults.borderColor
 
             spokenValue = badge.accessibilityValue
             switch badge.style {
@@ -41,8 +48,15 @@ internal final class TeroTabBadgeView: UIView {
                 )
             }
         }
+
+        /// 含外框的尺寸：`size` 每邊加上 `borderWidth`。
+        internal var outerSize: CGSize {
+            CGSize(width: size.width + borderWidth * 2, height: size.height + borderWidth * 2)
+        }
     }
 
+    /// 有外框時的底色。沒有外框時隱藏，底色直接畫在本視圖上，與 2.2 的 layer 結構相同。
+    private let fillView = UIView()
     private let label = UILabel()
     private(set) var resolved: Resolved?
 
@@ -50,6 +64,8 @@ internal final class TeroTabBadgeView: UIView {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         label.textAlignment = .center
+        fillView.isHidden = true
+        addSubview(fillView)
         addSubview(label)
     }
 
@@ -58,18 +74,27 @@ internal final class TeroTabBadgeView: UIView {
     internal func configure(with badge: TeroTabBadge, defaults: TeroTabBadgeAppearance) {
         let resolved = Resolved(badge: badge, defaults: defaults)
         self.resolved = resolved
-        backgroundColor = resolved.backgroundColor
+        let hasBorder = resolved.borderWidth > 0
+        // 外框畫在外側：本視圖鋪外框色，底色由內縮的 fillView 畫。不用 `layer.borderWidth`，
+        // 它畫在 bounds 之內、壓在底色上，圓角邊緣會透出一圈底色。
+        backgroundColor = hasBorder ? resolved.borderColor : resolved.backgroundColor
+        fillView.backgroundColor = resolved.backgroundColor
+        fillView.isHidden = !hasBorder
         label.text = resolved.text
         label.textColor = resolved.textColor
         label.font = resolved.font
         label.isHidden = (resolved.text?.isEmpty ?? true)
-        bounds.size = resolved.size
+        bounds.size = resolved.outerSize
         setNeedsLayout()
     }
 
     internal override func layoutSubviews() {
         super.layoutSubviews()
-        label.frame = bounds
+        let inset = resolved?.borderWidth ?? 0
+        let inner = bounds.insetBy(dx: inset, dy: inset)
+        fillView.frame = inner
+        fillView.layer.cornerRadius = min(inner.width, inner.height) / 2
+        label.frame = inner
         layer.cornerRadius = min(bounds.width, bounds.height) / 2
         layer.masksToBounds = true
     }

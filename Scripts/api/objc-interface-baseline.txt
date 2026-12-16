@@ -93,6 +93,16 @@
   TeroTabBar.presentationState
   TeroTabBar.style
   TeroTabBarAppearanceProviding.preferredTeroTabBarUserInterfaceStyle
+  TeroTabBarConfiguration.badgeAnchor
+  TeroTabBarConfiguration.badgeBackgroundColor
+  TeroTabBarConfiguration.badgeBorderColor
+  TeroTabBarConfiguration.badgeBorderWidth
+  TeroTabBarConfiguration.badgeContentInsets
+  TeroTabBarConfiguration.badgeDotSize
+  TeroTabBarConfiguration.badgeFont
+  TeroTabBarConfiguration.badgeMinimumSize
+  TeroTabBarConfiguration.badgeOffset
+  TeroTabBarConfiguration.badgeTextColor
   TeroTabBarConfiguration.classicActionSize
   TeroTabBarConfiguration.classicBackgroundColor
   TeroTabBarConfiguration.classicBarHeight
@@ -241,6 +251,7 @@ class TeroTabMoreItem
 enum TeroChromeScrollBehavior
 enum TeroFloatingGlassMaterial
 enum TeroNavigationButtonMaterial
+enum TeroTabBadgeAnchor
 enum TeroTabBadgeStyle
 enum TeroTabBarPresentationState
 enum TeroTabBarScrollBehavior

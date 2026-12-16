@@ -11,6 +11,18 @@ import Foundation
     case value
 }
 
+/// Badge 掛在圖示的哪個角。Leading／Trailing 隨版面方向鏡像。
+///
+/// Badge 水平置中在圖示的前緣或後緣，高度的 35% 凸出圖示的上緣或下緣。
+/// 沒有圖示時，錨點是 Item 中間那半格。
+@objc public enum TeroTabBadgeAnchor: Int {
+    /// 預設，也是 2.2 以前唯一的位置。
+    case topTrailing
+    case bottomTrailing
+    case topLeading
+    case bottomLeading
+}
+
 /// Tab Bar 目前佔據的版面形態。`minimized` 為 FloatingGlass 專屬。
 @objc public enum TeroTabBarPresentationState: Int {
     case expanded

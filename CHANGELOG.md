@@ -2,6 +2,16 @@
 
 Notable changes to Tero, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow the rules in the README's [API stability](README.md#api-stability) section.
 
+## [2.3.0] - 2026-12-16
+
+### Added
+
+A badge can hang from any corner of the tab's icon and carry an outline. Three settings on `TeroTabBadgeAppearance`, shared by dot and value badges: a configuration that sets none of them looks and lays out exactly as it did in 2.2.
+
+- `anchor`: `TeroTabBadgeAnchor` — `.topTrailing`, the default and the only position before, `.bottomTrailing`, `.topLeading` or `.bottomLeading`. The badge is centred on the icon's leading or trailing edge with 35% of its height past the top or bottom edge; leading and trailing mirror in right-to-left layouts. `offset` now moves the badge from that point. The anchor follows the icon while the bar minimizes.
+- `borderWidth` and `borderColor`: an outline drawn outside the badge, so the dot keeps its size and position and the badge grows by `borderWidth` on every side. In the colour behind the bar it reads as a gap cut into the icon's stroke. The badge, outline included, is still kept inside its item.
+- Objective-C sets every field of `badgeAppearance` through ten `badge…` properties on `TeroTabBarConfiguration`, the anchor through `TeroTabBadgeAnchor`. Before, `badgeAppearance` was Swift only.
+
 ## [2.2.0] - 2026-11-25
 
 ### Added
@@ -63,6 +73,7 @@ FloatingGlass can draw its capsules with a blur instead of Liquid Glass, and giv
 
 First release from this repository.
 
+[2.3.0]: https://github.com/g761007/Tero/compare/2.2.0...2.3.0
 [2.2.0]: https://github.com/g761007/Tero/compare/2.1.3...2.2.0
 [2.1.3]: https://github.com/g761007/Tero/compare/2.1.2...2.1.3
 [2.1.2]: https://github.com/g761007/Tero/compare/2.1.1...2.1.2

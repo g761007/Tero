@@ -72,7 +72,7 @@ Tero 自己畫兩條 Bar，完全不使用 `UITabBar` 與 `UINavigationBar`。�
 在 `Package.swift` 加入套件，或使用 Xcode 的 **File › Add Package Dependencies…**：
 
 ~~~swift
-.package(url: "https://github.com/g761007/Tero.git", from: "2.2.0")
+.package(url: "https://github.com/g761007/Tero.git", from: "2.3.0")
 ~~~
 
 接著建立 Tab，把回傳值設為 window 的 `rootViewController`：
@@ -127,7 +127,7 @@ Objective-C 專案透過從 git 安裝的 CocoaPods 或直接加入原始碼，�
 |---|---|
 | 相容性 | [需求](#需求) |
 | 安裝與 Swift／Objective-C 整合 | [安裝](#安裝) · [Swift](#swift) · [Objective-C](#objective-c) |
-| Tab 自訂 | [自訂 Tab 內容](#自訂-tab-內容) · [選取膠囊](#選取膠囊) · [Bar 的材質](#bar-的材質) · [頁面決定 Bar 的介面風格](#頁面決定-bar-的介面風格) |
+| Tab 自訂 | [自訂 Tab 內容](#自訂-tab-內容) · [選取膠囊](#選取膠囊) · [Bar 的材質](#bar-的材質) · [Badge](#badge) · [頁面決定 Bar 的介面風格](#頁面決定-bar-的介面風格) |
 | 互動式轉場 | [轉場的動態](#轉場的動態) · [滑動選取](#滑動選取) · [長按](#長按) |
 | 感知捲動的導覽 | [捲動驅動的收合](#捲動驅動的收合) · [收合](#收合) |
 | Navigation Container | [Navigation Container](#navigation-container) · [頂部 Chrome](#頂部-chrome) · [鏡射 `UINavigationItem`](#鏡射-uinavigationitem) |
@@ -155,7 +155,7 @@ Objective-C 專案透過從 git 安裝的 CocoaPods 或直接加入原始碼，�
 
 ~~~swift
 dependencies: [
-    .package(url: "https://github.com/g761007/Tero.git", from: "2.2.0")
+    .package(url: "https://github.com/g761007/Tero.git", from: "2.3.0")
 ]
 ~~~
 
@@ -166,7 +166,7 @@ platform :ios, '15.0'
 use_frameworks! :linkage => :static
 
 target 'YourApp' do
-  pod 'Tero', :git => 'https://github.com/g761007/Tero.git', :tag => '2.2.0'
+  pod 'Tero', :git => 'https://github.com/g761007/Tero.git', :tag => '2.3.0'
 end
 ~~~
 
@@ -344,6 +344,26 @@ configuration.floatingGlassAppearance.contentInsets = UIEdgeInsets(top: 0, left:
 - **內距**：左右是實體的左右，與 Classic 的 `contentInsets` 相同。Bar 最小化時跟著等比縮放；點在內距那一段算最近的那一格，不會穿過 Bar。
 
 亮邊與陰影兩種材質都能用，「降低透明度」時照畫，最小化途中逐幀跟著膠囊走。Classic 兩者都不畫。選取膠囊不受影響：`.glass` 的選取外框在模糊上看得到，而且比在 Liquid Glass 上明顯（在 Liquid Glass 上它會跟宿主融掉一部分），移動中的透鏡也照常出現。
+
+### Badge
+
+Badge 有 `.dot()` 與 `.value(_:)` 兩種 Style，共用一份 `badgeAppearance`：顏色、字型、圓點的直徑、文字 Badge 的最小尺寸與內距、掛在哪裡，以及外框。單一 Badge 自己設的 `backgroundColor`、`textColor`、`font`、`minimumSize`、`offset` 優先於它。
+
+~~~swift
+// 6pt 的圓點掛在圖示的右下（後緣下方），外圍 1pt 頁面底色的外框
+configuration.badgeAppearance.dotSize = CGSize(width: 6, height: 6)
+configuration.badgeAppearance.backgroundColor = UIColor(red: 0.816, green: 0.141, blue: 0.141, alpha: 1)
+configuration.badgeAppearance.anchor = .bottomTrailing        // 預設 .topTrailing
+configuration.badgeAppearance.borderWidth = 1                 // 0 = 沒有外框
+configuration.badgeAppearance.borderColor = pageBackgroundColor
+configuration.badgeAppearance.offset = CGPoint(x: 0, y: 0)    // 從錨點再微調
+~~~
+
+- **錨點**：Badge 水平置中在圖示的後緣（或前緣），高度的 35% 凸出圖示的上緣（或下緣）。前緣／後緣在 RTL 時鏡像，`offset.x` 也是。沒有圖示的 Tab 以 Item 中間那半格為錨點。Bar 最小化時錨點跟著圖示走，Badge 大小不變。
+- **外框**：畫在 Badge 外側，所以 6pt 的圓點加 1pt 外框總共 8pt，圓點本身仍然對齊錨點。外框色取 Bar 底下的顏色，看起來就像在圖示的筆畫上切出一道縫。文字 Badge 一樣有外框。
+- **邊界**：Badge 連同外框都夾在自己那一格之內，`offset` 給得再大也停在格子邊緣，不會畫到 Bar 外面。
+
+`anchor`、`borderWidth`、`borderColor` 都不設時，Badge 的外觀與位置與 2.3 之前完全相同。沒有讓你換上自己的 Badge 視圖的入口：設計需要的超過這些時，在 Tab 的[自訂內容](#自訂-tab-內容)裡自己畫。
 
 ### 轉場的動態
 
@@ -679,13 +699,14 @@ extension ProfileViewController: TeroNavigationChromeProviding {
 | `compact` / `regular` | 各自的可見數量上限（含 More，不含 Action slot） | ✅ |
 | `normalTintColor` / `selectedTintColor` | 主色（轉發至 `itemAppearance`） | ✅ |
 | `morePresentationStyle` / `moreItem` | More 的呈現方式與外觀 | ✅ |
-| `itemAppearance` / `badgeAppearance` | Item 與 Badge 的細部外觀 | Swift only |
+| `itemAppearance` | Item 的細部外觀 | Swift only |
+| `badgeAppearance` | Badge 的細部外觀 | ✅（見下方） |
 | `classicAppearance` / `floatingGlassAppearance` | 各樣式的細部外觀 | ✅（見下） |
 | `scrollConfiguration` | 捲動行為與門檻 | ✅（見下） |
 | `motion` | 選取轉場的時長、彈簧與降級方式 | ✅（見下） |
 | `swipeSelectionMode` | 滑動選取的操作方式 | ✅ |
 
-`motion`、`scrollConfiguration`、`classicAppearance`、`floatingGlassAppearance` 都是 Swift-only 的值型別，Objective-C 透過 `TeroTabBarConfiguration` 上帶前綴的轉發屬性存取——`motion*` 十個、`scroll*` 五個、`classic*` 七個、`floatingGlass*` 二十五個，每個欄位一個：
+`motion`、`scrollConfiguration`、`classicAppearance`、`floatingGlassAppearance`、`badgeAppearance` 都是 Swift-only 的值型別，Objective-C 透過 `TeroTabBarConfiguration` 上帶前綴的轉發屬性存取——`motion*` 十個、`scroll*` 五個、`classic*` 七個、`floatingGlass*` 二十五個、`badge*` 十個，每個欄位一個：
 
 ~~~objc
 configuration.motionSelectionDuration = 0.5;
@@ -705,9 +726,13 @@ configuration.floatingGlassTintColor = UIColor.systemPinkColor;
 configuration.floatingGlassMaterial = TeroFloatingGlassMaterialBlur;
 configuration.floatingGlassRimWidth = 1;
 configuration.floatingGlassRimColors = @[UIColor.whiteColor, [UIColor.whiteColor colorWithAlphaComponent:0.2]];
+configuration.badgeDotSize = CGSizeMake(6, 6);
+configuration.badgeAnchor = TeroTabBadgeAnchorBottomTrailing;
+configuration.badgeBorderWidth = 1;
+configuration.badgeBorderColor = pageBackgroundColor;
 ~~~
 
-`itemAppearance` 與 `badgeAppearance` 除了兩個主色之外沒有轉發入口——需要那些細部時，在 Swift 端建好 `TeroTabBarConfiguration` 再交給 Objective-C 使用。
+`itemAppearance` 除了兩個主色之外沒有轉發入口——需要那些細部時，在 Swift 端建好 `TeroTabBarConfiguration` 再交給 Objective-C 使用。
 
 **`floatingGlassAppearance.bottomInset` 從螢幕邊緣量起**，不是疊在安全區之上；預設 21 讓 Bar 落在系統原生浮動 Tab Bar 的位置。子畫面讓開的邊距跟著調整：Bar 落在 home indicator 帶子裡的那一段已經在視窗自己的 safe area 裡，不重複計算。
 
@@ -745,7 +770,7 @@ cd Demo/ObjCDemo && xcodegen generate && open ObjCDemo.xcodeproj
 
 Demo 的專案檔以 [XcodeGen](https://github.com/yonaskolb/XcodeGen) 產生，repo 只保留 `project.yml`。
 
-Demo 支援啟動參數以便自動化截圖：`--badges`、`--many-tabs`、`--style=floatingGlass`、`--state=minimized`、`--scrolled=300`、`--swipe=drag`、`--reset-settings`、`--instagram`、`--frosted`。
+Demo 支援啟動參數以便自動化截圖：`--badges`、`--many-tabs`、`--style=floatingGlass`、`--state=minimized`、`--scrolled=300`、`--swipe=drag`、`--reset-settings`、`--instagram`、`--frosted`，Objective-C Demo 另有 `--outlined-badges`。
 
 **設定會存下來，重啟後沿用。** Interaction Lab 的手感預設、Tab 數、操作方式與七個滑桿值，以及主畫面的滑動模式與 Style 都寫進 `UserDefaults`，調好之後重開 App 不必重來。規則有三條：
 
