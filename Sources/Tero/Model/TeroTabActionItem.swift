@@ -19,7 +19,7 @@ public final class TeroTabActionItem: NSObject {
     }
     private var storedIsEnabled = true
 
-    /// `accessibilityLabel` 繼承自 `NSObject` 的 UIAccessibility 成員，不重新宣告
+    /// `accessibilityLabel` 與 `accessibilityHint` 繼承自 `NSObject` 的 UIAccessibility 成員，不重新宣告
     /// （NSObject 已提供，以 stored property 覆寫會編譯失敗）。
     public var accessibilityIdentifier: String?
 

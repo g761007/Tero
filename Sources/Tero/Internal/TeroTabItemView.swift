@@ -120,6 +120,7 @@ internal final class TeroTabItemView: UIButton {
         isEnabled = presentation.isEnabled
         accessibilityIdentifier = presentation.accessibilityIdentifier
         accessibilityLabel = presentation.accessibilityLabel
+        accessibilityHint = presentation.accessibilityHint
         applyBadge(presentation.badge)
         applyVisualState()
         updateAccessibilityTraits()

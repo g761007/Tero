@@ -16,6 +16,7 @@ internal struct TeroTabItemPresentation {
     internal var selectionSize: CGSize?
     internal var isEnabled: Bool
     internal var accessibilityLabel: String?
+    internal var accessibilityHint: String?
     internal var accessibilityIdentifier: String?
 
     internal static let moreKey = "__tero.more__"
@@ -31,6 +32,7 @@ internal struct TeroTabItemPresentation {
         selectionSize = item.selectionSize == .zero ? nil : item.selectionSize
         isEnabled = item.isEnabled
         accessibilityLabel = item.accessibilityLabel ?? item.title
+        accessibilityHint = item.accessibilityHint
         accessibilityIdentifier = item.accessibilityIdentifier
     }
 
@@ -46,6 +48,7 @@ internal struct TeroTabItemPresentation {
         selectionSize = nil
         isEnabled = true
         accessibilityLabel = moreItem.accessibilityLabel ?? moreItem.title
+        accessibilityHint = moreItem.accessibilityHint
         accessibilityIdentifier = moreItem.accessibilityIdentifier
     }
 }
@@ -64,6 +67,7 @@ extension TeroTabItemPresentation {
         selectionSize = nil
         isEnabled = actionItem.isEnabled
         accessibilityLabel = actionItem.accessibilityLabel
+        accessibilityHint = actionItem.accessibilityHint
         accessibilityIdentifier = actionItem.accessibilityIdentifier
     }
 }
