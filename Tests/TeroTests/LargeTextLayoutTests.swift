@@ -329,30 +329,24 @@ final class LargeTextLayoutTests: TeroTabBarControllerTestCase {
     }
 
     func test_wideIconStaysInsideItsSlot() throws {
-        var limited = 0, kept = 0
         for style in styles {
-            for width in [320, 390] as [CGFloat] {
-                let context = "\(style.rawValue) \(width)"
-                let configured = CGSize(width: 48, height: 24)
-                let controller = show(style: style, size: largest, action: true, width: width) {
+            func icon(_ configured: CGSize) throws -> (size: CGSize, room: CGFloat) {
+                let controller = show(style: style, size: largest, action: true) {
                     $0.itemAppearance.contentSize = configured
                 }
                 let tab = try parts("t0", in: controller)
-                let icon = try XCTUnwrap(tab.icon).bounds.size
-                let room = tab.control.bounds.width - 12
-                if room > configured.width {
-                    limited += 1
-                    XCTAssertGreaterThan(icon.width, configured.width, context)
-                    XCTAssertLessThanOrEqual(icon.width, room, context)
-                    XCTAssertEqual(icon.width / icon.height, 2, accuracy: 0.1, context)
-                } else {
-                    kept += 1
-                    XCTAssertEqual(icon, configured, "\(context)：App 指定的大小不能縮小")
-                }
+                return (try XCTUnwrap(tab.icon).bounds.size, tab.control.bounds.width - 12)
             }
+
+            let limited = try icon(CGSize(width: 48, height: 24))
+            XCTAssertGreaterThan(limited.size.width, 48, "還有空間就要放大")
+            XCTAssertLessThanOrEqual(limited.size.width, limited.room)
+            XCTAssertEqual(limited.size.width / limited.size.height, 2, accuracy: 0.1)
+
+            let kept = try icon(CGSize(width: 72, height: 36))
+            XCTAssertGreaterThan(72, kept.room, "前提：App 指定的寬度本來就超過上限")
+            XCTAssertEqual(kept.size, CGSize(width: 72, height: 36), "App 指定的大小不能縮小")
         }
-        XCTAssertGreaterThan(limited, 0, "前提：至少有一格放得下比原本大的圖示")
-        XCTAssertGreaterThan(kept, 0, "前提：至少有一格比 App 指定的圖示窄")
     }
 
     func test_glassActionIconKeepsItsOwnLimit() throws {
