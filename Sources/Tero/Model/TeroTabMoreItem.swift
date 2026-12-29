@@ -13,7 +13,7 @@ public final class TeroTabMoreItem: NSObject, NSCopying {
     /// 由 More Item 強持有（見 ADR-0005）。Provider 不得強引用 `TeroTabBarController`。
     public var contentProvider: TeroTabContentProvider?
 
-    /// `accessibilityLabel` 繼承自 `NSObject` 的 UIAccessibility 成員，不重新宣告
+    /// `accessibilityLabel` 與 `accessibilityHint` 繼承自 `NSObject` 的 UIAccessibility 成員，不重新宣告
     /// （NSObject 已提供，以 stored property 覆寫會編譯失敗）。
     public var accessibilityIdentifier: String?
 
@@ -28,6 +28,7 @@ public final class TeroTabMoreItem: NSObject, NSCopying {
         copy.selectedImage = selectedImage
         copy.contentProvider = contentProvider
         copy.accessibilityLabel = accessibilityLabel
+        copy.accessibilityHint = accessibilityHint
         copy.accessibilityIdentifier = accessibilityIdentifier
         return copy
     }

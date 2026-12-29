@@ -72,7 +72,7 @@ Tero draws both bars itself and never uses `UITabBar` or `UINavigationBar`. Whic
 Add the package to `Package.swift`, or through Xcode's **File › Add Package Dependencies…**:
 
 ~~~swift
-.package(url: "https://github.com/g761007/Tero.git", from: "2.3.0")
+.package(url: "https://github.com/g761007/Tero.git", from: "2.4.0")
 ~~~
 
 Then build the tabs and set the result as your window's `rootViewController`:
@@ -155,7 +155,7 @@ The rest of this README is the full reference.
 
 ~~~swift
 dependencies: [
-    .package(url: "https://github.com/g761007/Tero.git", from: "2.3.0")
+    .package(url: "https://github.com/g761007/Tero.git", from: "2.4.0")
 ]
 ~~~
 
@@ -166,7 +166,7 @@ platform :ios, '15.0'
 use_frameworks! :linkage => :static
 
 target 'YourApp' do
-  pod 'Tero', :git => 'https://github.com/g761007/Tero.git', :tag => '2.3.0'
+  pod 'Tero', :git => 'https://github.com/g761007/Tero.git', :tag => '2.4.0'
 end
 ~~~
 
@@ -481,6 +481,34 @@ func updateContentView(_ contentView: UIView,
 ~~~
 
 This optional callback belongs to the existing `TeroTabInteractiveContentProvider` and action items receive it too; older providers need no changes. Reduce Motion, and anything unanimated, receives the endpoints directly. Selection and presentation progress can update at the same time, so avoid letting both drive the same animation cursor.
+
+### Large text and VoiceOver
+
+At the seven regular text sizes, xSmall to xxxLarge, a tab's icon and the bar's height are exactly what you configured, and only the title scales. At the five accessibility sizes, AX1 to AX5, all three grow together:
+
+- **Title.** It scales with the text size up to twice the point size of `titleFont` or `selectedTitleFont`. Past that, no tab would have room for more than a character or two. A title too wide for its tab shrinks before it is truncated, down to the same smallest size as at the default text size (7pt for a 10pt font), and one that fits at the default text size still fits at AX5.
+- **Icon.** `contentSize` is scaled by 1.1 at AX1, in steps of 0.1, up to 1.5 at AX5. It is not enlarged past the width of its tab less 6pt on each side, or past the circle of FloatingGlass's action button, and it is never smaller than you configured. Custom content gets the same size. If your app already enlarges `contentSize` for accessibility sizes, go back to the number for regular sizes; otherwise it is enlarged twice.
+- **Height.** `barHeight` (Classic) and `expandedHeight` (FloatingGlass) become a minimum. If the icon and title fit with 6pt above and below, the bar stays at your height; if not, it grows until they do. A bar with only icons grows less. With the default settings and a title, that is 82pt at AX5 in either style. The room reserved in each screen's safe area follows, also when the text size changes while the app is running.
+
+Corner radii, the action button's size, insets, spacing and badges keep the values you set. A tab's `selectionSize` gets taller by as much as the bar does. FloatingGlass does not minimize at accessibility sizes.
+
+`TeroTabItem`, `TeroTabActionItem` and `TeroTabMoreItem` pass their `accessibilityLabel` and `accessibilityHint` to the control VoiceOver reads. There is no default hint. Say what happens, not which gesture to use, and pick a sentence that is true whether or not the tab is selected. As with every other property of a tab or the action, call `reloadTab(withIdentifier:animated:)` or `reloadAllTabs(animated:)` after changing one:
+
+~~~swift
+messages.item.accessibilityHint = "Shows your latest messages"
+compose.accessibilityHint = "Opens a new draft"      // a TeroTabActionItem
+tabController.reloadAllTabs(animated: false)
+~~~
+
+More is part of the configuration, which the controller copies, so reloading does not pick up a change to it. Change `moreItem` in the configuration and apply that:
+
+~~~swift
+let configuration = tabController.currentConfiguration()
+configuration.moreItem.accessibilityHint = "Shows the other tabs"
+tabController.applyConfiguration(configuration, animated: false)
+~~~
+
+Tabs collected in the More menu do not carry their hints: the menu shows only each tab's title and image.
 
 ## Navigation container
 
@@ -802,7 +830,7 @@ When the public API changes on purpose, regenerate the baselines and say so in t
 
 ## Known limitations
 
-**Dynamic Type is only partly followed.** Tab item captions and `TeroNavigationBar` titles scale with the text size; other appearance fonts and content sizes are fixed. That is a deliberate trade-off, not a bug.
+**Dynamic Type is only partly followed.** Tab item captions and `TeroNavigationBar` titles scale with the text size, and at accessibility sizes so do tab icons and the tab bar's height (see [Large text and VoiceOver](#large-text-and-voiceover)); other appearance fonts and content sizes, badges included, are fixed. That is a deliberate trade-off, not a bug.
 
 If your custom chrome's declared height changes with the text size, the container recomputes it when the text size changes. When you change the chrome's structure yourself — a new title, a secondary row appearing or disappearing — call `setNeedsChromeGeometryUpdate()`.
 

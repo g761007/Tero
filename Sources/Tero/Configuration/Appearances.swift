@@ -35,6 +35,10 @@ public struct TeroTabItemAppearance {
     public var selectedTintColor: UIColor = .tintColor
     public var titleFont: UIFont = .systemFont(ofSize: 10, weight: .medium)
     public var selectedTitleFont: UIFont = .systemFont(ofSize: 10, weight: .semibold)
+    /// 圖示與自訂內容在一般字級的尺寸。
+    ///
+    /// 無障礙字級（AX1 到 AX5）時會再乘 1.1 到 1.5。這裡一律給一般字級的數字；
+    /// 已經自己為大字級放大過的值會被放大兩次。
     public var contentSize: CGSize = CGSize(width: 28, height: 28)
     public var titleSpacing: CGFloat = 4
 
@@ -107,6 +111,9 @@ public struct TeroTabBadgeAppearance {
 
 public struct TeroClassicTabBarAppearance {
     /// 不含 home indicator 安全區。
+    ///
+    /// 無障礙字級（AX1 到 AX5）時是下限：圖示與標題放不下時，Bar 會比這個值高。
+    /// 要知道實際佔用的高度，請看子畫面的安全區或 `tabBar.frame`，不要用這個值計算。
     public var barHeight: CGFloat = 49
     public var contentInsets: UIEdgeInsets = .zero
     public var backgroundColor: UIColor = .systemBackground
@@ -120,6 +127,10 @@ public struct TeroClassicTabBarAppearance {
 }
 
 public struct TeroFloatingGlassAppearance {
+    /// 展開時 Tabs 膠囊的高度。
+    ///
+    /// 無障礙字級（AX1 到 AX5）時是下限：圖示與標題放不下時，膠囊會比這個值高。
+    /// 要知道實際佔用的高度，請看子畫面的安全區或 `tabBar.frame`，不要用這個值計算。
     public var expandedHeight: CGFloat = 56
     public var minimizedHeight: CGFloat = 36
     public var horizontalInset: CGFloat = 16

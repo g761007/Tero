@@ -122,6 +122,9 @@ public final class TeroTabBar: UIView {
     private let selectionDriver = UIView()
     private let visibilityCoordinator = TeroTabVisibilityCoordinator()
     internal var onVisibilityGeometryChange: (() -> Void)?
+    /// 字級變了，Bar 的高度可能跟著變。
+    internal var onTextSizeChange: (() -> Void)?
+    private var lastContentSizeCategory: UIContentSizeCategory?
     internal private(set) var minimizationProgress: CGFloat = 0
     private var modelRevision = 0
     private var accessibilityObservers: [NSObjectProtocol] = []
@@ -328,15 +331,50 @@ public final class TeroTabBar: UIView {
     internal func contentHeight(for presentationState: TeroTabBarPresentationState) -> CGFloat {
         switch style {
         case .classic:
-            return classicAppearance.barHeight
+            return expandedBarHeight
         case .floatingGlass:
             let capsule = presentationState == .minimized
                 ? floatingAppearance.minimizedHeight
-                : floatingAppearance.expandedHeight
+                : expandedBarHeight
             // 只有真的有 Action、且未最小化時，Action 才可能比膠囊高。
             guard model.action != nil, presentationState != .minimized else { return capsule }
             return max(capsule, floatingAppearance.actionSize.height)
         }
+    }
+
+    /// App 設定的展開高度：Classic 的 `barHeight`，或 FloatingGlass 的 `expandedHeight`。
+    private var configuredBarHeight: CGFloat {
+        style == .classic ? classicAppearance.barHeight : floatingAppearance.expandedHeight
+    }
+
+    /// 實際的展開高度，FloatingGlass 是 Tabs 膠囊的高度。
+    ///
+    /// 一般字級就是 App 設定的值。無障礙字級時那是下限：放得下就照用，放不下才長高到
+    /// 剛好容得下圖示與標題。
+    private var expandedBarHeight: CGFloat {
+        guard let largeText = TeroLargeTextMetrics(traitCollection) else { return configuredBarHeight }
+        var slots = model.items
+        if let more = model.more { slots.append(more) }
+        // Classic 的 Action 佔 Tabs 列中央的一格；FloatingGlass 的在自己的膠囊裡。
+        if style == .classic, let action = model.action { slots.append(action) }
+        let insets = style == .classic ? classicAppearance.contentInsets : floatingAppearance.contentInsets
+        let required = slots.map {
+            largeText.slotHeight(hasImage: $0.hasImage, hasTitle: $0.hasTitle, appearance: itemAppearance)
+        }.max() ?? 0
+        return max(configuredBarHeight, required + insets.top + insets.bottom)
+    }
+
+    /// 上次定位選取外框時，Bar 因大字級長高了多少。只有 Classic 用。
+    private var positionedBarGrowth: CGFloat = 0
+
+    private func textSizeDidChange() {
+        let category = traitCollection.preferredContentSizeCategory
+        // 每一格都會通知一次，只處理第一次。
+        guard category != lastContentSizeCategory else { return }
+        lastContentSizeCategory = category
+        layoutSnapshots = nil
+        setNeedsLayout()
+        onTextSizeChange?()
     }
 
     /// FloatingGlass 才有的底部內縮；Classic 為 0。
@@ -566,8 +604,13 @@ public final class TeroTabBar: UIView {
     }
 
     /// 各格要求的選取尺寸，順序與 `slotViews` 一致。
+    ///
+    /// 大字級時 Bar 長高多少就跟著加高多少，否則指定的外框會橫切過放大的圖示與標題。
     private var requestedSelectionSizes: [CGSize?] {
-        var sizes: [CGSize?] = model.items.map(\.selectionSize)
+        let growth = expandedBarHeight - configuredBarHeight
+        var sizes: [CGSize?] = model.items.map {
+            $0.selectionSize.map { CGSize(width: $0.width, height: $0.height + growth) }
+        }
         if model.more != nil { sizes.append(nil) }
         return sizes
     }
@@ -669,8 +712,19 @@ public final class TeroTabBar: UIView {
         }
         selectionIndicator.bounds = CGRect(origin: .zero, size: frame.size)
         selectionIndicator.center = CGPoint(x: frame.midX, y: frame.midY)
-        selectionIndicator.layer.cornerRadius = itemAppearance.selectionIndicatorCornerRadius ?? frame.height / 2
+        selectionIndicator.layer.cornerRadius = itemAppearance.selectionIndicatorCornerRadius
+            ?? capsuleRadius(for: frame.size)
         updateSelectionLens(transition: selectionTransitionProgress)
+    }
+
+    /// 外框的膠囊半徑，取高度的一半。
+    ///
+    /// Bar 因大字級長高時，它自己的圓角照 App 的設定不變；外框的半徑也停在長高之前的值，
+    /// 兩者才同心。長高的格子可能比寬還高，所以也不超過寬度的一半。
+    private func capsuleRadius(for size: CGSize) -> CGFloat {
+        guard expandedBarHeight > configuredBarHeight else { return size.height / 2 }
+        let insets = itemAppearance.selectionIndicatorInsets
+        return max(0, min(size.width, size.height, configuredBarHeight - insets.top - insets.bottom) / 2)
     }
 
     /// 把連續進度轉給採用進階協定的自訂內容（補充規格 §8）。
@@ -1113,14 +1167,14 @@ public final class TeroTabBar: UIView {
         actionView?.removeFromSuperview()
 
         itemViews = model.items.map { _ in
-            let view = TeroTabItemView(frame: .zero)
+            let view = makeItemView()
             view.addTarget(self, action: #selector(itemTapped(_:)), for: .touchUpInside)
             itemsContainer.addSubview(view)
             return view
         }
 
         if model.more != nil {
-            let view = TeroTabItemView(frame: .zero)
+            let view = makeItemView()
             view.addTarget(self, action: #selector(moreTapped), for: .touchUpInside)
             itemsContainer.addSubview(view)
             moreView = view
@@ -1129,13 +1183,19 @@ public final class TeroTabBar: UIView {
         }
 
         if model.action != nil {
-            let view = TeroTabItemView(frame: .zero)
+            let view = makeItemView()
             view.addTarget(self, action: #selector(actionTapped), for: .touchUpInside)
             itemsContainer.addSubview(view)
             actionView = view
         } else {
             actionView = nil
         }
+    }
+
+    private func makeItemView() -> TeroTabItemView {
+        let view = TeroTabItemView(frame: .zero)
+        view.onTextSizeChange = { [weak self] in self?.textSizeDidChange() }
+        return view
     }
 
     private func applyMoreMenu() {
@@ -1358,7 +1418,7 @@ public final class TeroTabBar: UIView {
             x: 0,
             y: 0,
             width: bounds.width,
-            height: min(classicAppearance.barHeight, bounds.height)
+            height: min(expandedBarHeight, bounds.height)
         )
 
         var slotViews: [TeroTabItemView] = itemViews
@@ -1381,6 +1441,12 @@ public final class TeroTabBar: UIView {
             actionView.frame = actionFrame
         }
         updateSelection(animated: false)
+        // 選取沒變時 `updateSelection` 不會重新定位外框，Bar 長高或縮回時在這裡補上。
+        let growth = expandedBarHeight - configuredBarHeight
+        if growth != positionedBarGrowth {
+            positionedBarGrowth = growth
+            renderSelectionGeometry()
+        }
     }
 
     private func layoutFloatingGlass() {
@@ -1391,11 +1457,13 @@ public final class TeroTabBar: UIView {
 
         let direction = effectiveUserInterfaceLayoutDirection
         if layoutSnapshots == nil || snapshotWidth != bounds.width || snapshotDirection != direction {
+            var appearance = floatingAppearance
+            appearance.expandedHeight = expandedBarHeight
             func snapshot(_ state: TeroTabBarPresentationState) -> TeroFloatingGlassLayoutEngine.Layout {
                 floatingLayoutEngine.layout(
                     itemCount: slotViews.count, hasAction: actionView != nil, state: state,
                     in: CGRect(x: 0, y: 0, width: bounds.width, height: contentHeight(for: state)),
-                    appearance: floatingAppearance, selectionInsets: itemAppearance.selectionIndicatorInsets,
+                    appearance: appearance, selectionInsets: itemAppearance.selectionIndicatorInsets,
                     selectionSizes: requestedSelectionSizes, layoutDirection: direction,
                     selectedIndex: selectedSlotIndex
                 )
@@ -1437,6 +1505,8 @@ public final class TeroTabBar: UIView {
             actionCapsule.clipsToBounds = true
             actionRim.fit(cornerRadius: actionCapsule.layer.cornerRadius, cornerCurve: actionCapsule.layer.cornerCurve)
             actionView.frame = actionCapsule.bounds
+            // 圓內接正方形的邊長。
+            actionView.maximumIconWidth = min(actionFrame.width, actionFrame.height) * 0.7
             actionView.applyPresentation(progress: minimizationProgress,
                 iconSide: max(12, floatingAppearance.minimizedHeight - 12), hidesTitle: true)
         } else {

@@ -154,7 +154,7 @@ public final class TeroTabBarConfiguration: NSObject, NSCopying {
     //
     // 名稱一律帶 `classic` 前綴。
 
-    /// 轉發至 `classicAppearance.barHeight`。
+    /// 轉發至 `classicAppearance.barHeight`。無障礙字級時是下限，實際高度請看安全區或 `tabBar.frame`。
     @objc public var classicBarHeight: CGFloat {
         get { classicAppearance.barHeight }
         set { classicAppearance.barHeight = newValue }
@@ -201,7 +201,7 @@ public final class TeroTabBarConfiguration: NSObject, NSCopying {
     // 名稱一律帶 `floatingGlass` 前綴；`glassTintMode`／`glassTintColor`／
     // `glassContainerSpacing` 的 `glass` 併進前綴，不重複。
 
-    /// 轉發至 `floatingGlassAppearance.expandedHeight`。
+    /// 轉發至 `floatingGlassAppearance.expandedHeight`。無障礙字級時是下限，實際高度請看安全區或 `tabBar.frame`。
     @objc public var floatingGlassExpandedHeight: CGFloat {
         get { floatingGlassAppearance.expandedHeight }
         set { floatingGlassAppearance.expandedHeight = newValue }

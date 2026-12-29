@@ -16,7 +16,12 @@ internal struct TeroTabItemPresentation {
     internal var selectionSize: CGSize?
     internal var isEnabled: Bool
     internal var accessibilityLabel: String?
+    internal var accessibilityHint: String?
     internal var accessibilityIdentifier: String?
+
+    /// 與 `TeroTabItemView` 判斷要不要顯示圖示、標題的條件相同。
+    internal var hasImage: Bool { contentProvider != nil || image != nil || selectedImage != nil }
+    internal var hasTitle: Bool { !(title?.isEmpty ?? true) }
 
     internal static let moreKey = "__tero.more__"
     internal static let actionKey = "__tero.action__"
@@ -31,6 +36,7 @@ internal struct TeroTabItemPresentation {
         selectionSize = item.selectionSize == .zero ? nil : item.selectionSize
         isEnabled = item.isEnabled
         accessibilityLabel = item.accessibilityLabel ?? item.title
+        accessibilityHint = item.accessibilityHint
         accessibilityIdentifier = item.accessibilityIdentifier
     }
 
@@ -46,6 +52,7 @@ internal struct TeroTabItemPresentation {
         selectionSize = nil
         isEnabled = true
         accessibilityLabel = moreItem.accessibilityLabel ?? moreItem.title
+        accessibilityHint = moreItem.accessibilityHint
         accessibilityIdentifier = moreItem.accessibilityIdentifier
     }
 }
@@ -64,6 +71,7 @@ extension TeroTabItemPresentation {
         selectionSize = nil
         isEnabled = actionItem.isEnabled
         accessibilityLabel = actionItem.accessibilityLabel
+        accessibilityHint = actionItem.accessibilityHint
         accessibilityIdentifier = actionItem.accessibilityIdentifier
     }
 }

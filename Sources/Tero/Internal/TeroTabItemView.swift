@@ -27,6 +27,20 @@ internal final class TeroTabItemView: UIButton {
     private let captionLabel = UILabel()
     private let badgeView = TeroTabBadgeView(frame: .zero)
 
+    private static let minimumTitleScale: CGFloat = 0.7
+
+    /// 字級變了。Bar 的高度跟著字級走，而 Bar 自己沒有別的時機知道（它的公開介面不為此多一個覆寫）。
+    internal var onTextSizeChange: (() -> Void)?
+
+    /// 大字級時圖示寬度的上限，`nil` 代表格寬扣掉左右留白。
+    /// FloatingGlass 的 Action 是固定大小的圓，圖示要留在圓裡，由 Bar 指定。
+    internal var maximumIconWidth: CGFloat? {
+        didSet {
+            guard maximumIconWidth != oldValue else { return }
+            setNeedsLayout()
+        }
+    }
+
     private var minimizationProgress: CGFloat = 0
     private var minimizedIconSide: CGFloat = 24
     private var fadesTitle = true
@@ -67,7 +81,7 @@ internal final class TeroTabItemView: UIButton {
         captionLabel.textAlignment = .center
         captionLabel.isUserInteractionEnabled = false
         captionLabel.adjustsFontSizeToFitWidth = true
-        captionLabel.minimumScaleFactor = 0.7
+        captionLabel.minimumScaleFactor = Self.minimumTitleScale
         // 自訂內容可以畫出 Item 邊界（跳起、放大、飛出）——真正需要裁切的是
         // 外層的玻璃膠囊，不是這裡（補充規格 §11）。
         clipsToBounds = false
@@ -120,6 +134,7 @@ internal final class TeroTabItemView: UIButton {
         isEnabled = presentation.isEnabled
         accessibilityIdentifier = presentation.accessibilityIdentifier
         accessibilityLabel = presentation.accessibilityLabel
+        accessibilityHint = presentation.accessibilityHint
         applyBadge(presentation.badge)
         applyVisualState()
         updateAccessibilityTraits()
@@ -257,10 +272,12 @@ internal final class TeroTabItemView: UIButton {
 
         captionLabel.textColor = interpolatedTint(progress)
         // 字重在中點換，兩端才不會各走一半而看起來抖動。
-        captionLabel.font = UIFontMetrics(forTextStyle: .caption2).scaledFont(
-            for: progress >= 0.5 ? appearance.selectedTitleFont : appearance.titleFont,
-            compatibleWith: traitCollection
-        )
+        let font = progress >= 0.5 ? appearance.selectedTitleFont : appearance.titleFont
+        let largeText = TeroLargeTextMetrics(traitCollection)
+        captionLabel.font = largeText?.titleFont(font)
+            ?? UIFontMetrics(forTextStyle: .caption2).scaledFont(for: font, compatibleWith: traitCollection)
+        captionLabel.minimumScaleFactor = largeText?.minimumTitleScale(font, scale: Self.minimumTitleScale)
+            ?? Self.minimumTitleScale
 
         let scale = contentScale
         let transform = CGAffineTransform(scaleX: scale, y: scale)
@@ -282,6 +299,9 @@ internal final class TeroTabItemView: UIButton {
         super.traitCollectionDidChange(previousTraitCollection)
         applyVisualState()
         setNeedsLayout()
+        if traitCollection.preferredContentSizeCategory != previousTraitCollection?.preferredContentSizeCategory {
+            onTextSizeChange?()
+        }
     }
 
     internal override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
@@ -297,11 +317,15 @@ internal final class TeroTabItemView: UIButton {
         let hasCustomContent = hostedContentView != nil
         let hasImage = !iconView.isHidden || hasCustomContent
         let titleFraction = fadesTitle ? 1 - minimizationProgress : 1
+        let largeText = TeroLargeTextMetrics(traitCollection)
         let baseFont = UIFontMetrics(forTextStyle: .caption2).scaledFont(for: appearance.titleFont, compatibleWith: traitCollection)
-        let titleHeight = hasTitle ? ceil(baseFont.lineHeight) * titleFraction : 0
+        let fullTitleHeight = largeText?.titleHeight(appearance) ?? ceil(baseFont.lineHeight)
+        let titleHeight = hasTitle ? fullTitleHeight * titleFraction : 0
         let spacing = (hasTitle && hasImage) ? appearance.titleSpacing * titleFraction : 0
         let p = minimizationProgress
-        let expanded = appearance.contentSize
+        let iconWidthLimit = maximumIconWidth ?? (bounds.width - TeroLargeTextMetrics.padding * 2).rounded(.down)
+        let expanded = largeText?.iconSize(appearance.contentSize, maximumWidth: iconWidthLimit)
+            ?? appearance.contentSize
         let imageSize = hasImage ? CGSize(
             width: expanded.width + (min(expanded.width, minimizedIconSide) - expanded.width) * p,
             height: expanded.height + (min(expanded.height, minimizedIconSide) - expanded.height) * p
@@ -330,7 +354,10 @@ internal final class TeroTabItemView: UIButton {
             top += imageSize.height + spacing
         }
         if hasTitle {
-            captionLabel.frame = CGRect(x: 0, y: top, width: bounds.width, height: titleHeight)
+            let inset = largeText?.titleInset(
+                captionLabel.text, width: bounds.width, appearance: appearance, minimumScale: Self.minimumTitleScale
+            ) ?? 0
+            captionLabel.frame = CGRect(x: inset, y: top, width: bounds.width - inset * 2, height: titleHeight)
         }
 
         layoutBadge(anchoredTo: hasImage ? contentFrame : bounds.insetBy(dx: bounds.width / 4, dy: 0))

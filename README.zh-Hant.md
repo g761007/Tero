@@ -72,7 +72,7 @@ Tero 自己畫兩條 Bar，完全不使用 `UITabBar` 與 `UINavigationBar`。�
 在 `Package.swift` 加入套件，或使用 Xcode 的 **File › Add Package Dependencies…**：
 
 ~~~swift
-.package(url: "https://github.com/g761007/Tero.git", from: "2.3.0")
+.package(url: "https://github.com/g761007/Tero.git", from: "2.4.0")
 ~~~
 
 接著建立 Tab，把回傳值設為 window 的 `rootViewController`：
@@ -155,7 +155,7 @@ Objective-C 專案透過從 git 安裝的 CocoaPods 或直接加入原始碼，�
 
 ~~~swift
 dependencies: [
-    .package(url: "https://github.com/g761007/Tero.git", from: "2.3.0")
+    .package(url: "https://github.com/g761007/Tero.git", from: "2.4.0")
 ]
 ~~~
 
@@ -166,7 +166,7 @@ platform :ios, '15.0'
 use_frameworks! :linkage => :static
 
 target 'YourApp' do
-  pod 'Tero', :git => 'https://github.com/g761007/Tero.git', :tag => '2.3.0'
+  pod 'Tero', :git => 'https://github.com/g761007/Tero.git', :tag => '2.4.0'
 end
 ~~~
 
@@ -481,6 +481,34 @@ func updateContentView(_ contentView: UIView,
 ~~~
 
 此 optional 回呼屬於既有 `TeroTabInteractiveContentProvider`，Action 也可接收；舊 Provider 不需修改。Reduce Motion／無動畫直接送端點。Selection 與收合進度可同時更新，Consumer 應避免讓兩者搶寫同一動畫游標。
+
+### 大字級與 VoiceOver
+
+一般的七個字級（xSmall 到 xxxLarge），Tab 的圖示與 Bar 的高度就是你設定的值，只有標題會縮放。五個無障礙字級（AX1 到 AX5）時三者一起長：
+
+- **標題**：跟著字級放大，最多到 `titleFont`、`selectedTitleFont` 字級的兩倍；再大的話，一格連兩個字都放不下。比格子寬的標題先縮小，最小縮到和預設字級一樣（10pt 的字型是 7pt），還放不下才截斷；預設字級放得下的標題，在 AX5 也放得下。
+- **圖示**：`contentSize` 在 AX1 乘 1.1，每級多 0.1，到 AX5 是 1.5。最多放大到格寬扣掉左右各 6pt，也不會放大到超出 FloatingGlass 的 Action 那個圓，而且不會比你設定的小。自訂內容拿到的是同一個尺寸。App 如果已經自己為無障礙字級放大 `contentSize`，請改回一般字級的數字，否則會放大兩次。
+- **高度**：`barHeight`（Classic）與 `expandedHeight`（FloatingGlass）變成下限。圖示與標題加上下各 6pt 放得下，就維持你設的高度；放不下才長高到剛好放得下。只有圖示的 Bar 長得比較少。預設設定、有標題時，兩種 Style 在 AX5 都是 82pt。各畫面 safe area 裡讓出來的空間跟著變，App 執行中改字級也一樣。
+
+圓角、Action 的大小、內距、間距與 Badge 維持你設定的值。Tab 指定的 `selectionSize` 會加高，加的量等於 Bar 長高的量。無障礙字級時 FloatingGlass 不會最小化。
+
+`TeroTabItem`、`TeroTabActionItem`、`TeroTabMoreItem` 的 `accessibilityLabel` 與 `accessibilityHint` 會傳到 VoiceOver 真正讀的控制項。沒有設定提示就沒有提示，套件不給預設文字。提示只講會發生什麼事，不講手勢，而且不論那個分頁有沒有選取都要成立。與 Tab、Action 的其他屬性一樣，改了之後要呼叫 `reloadTab(withIdentifier:animated:)` 或 `reloadAllTabs(animated:)`：
+
+~~~swift
+messages.item.accessibilityHint = "顯示最新的訊息"
+compose.accessibilityHint = "開啟新的草稿"      // TeroTabActionItem
+tabController.reloadAllTabs(animated: false)
+~~~
+
+More 屬於設定，而 controller 存的是設定的複本，所以只 reload 讀不到改動。要改設定裡的 `moreItem` 再套用：
+
+~~~swift
+let configuration = tabController.currentConfiguration()
+configuration.moreItem.accessibilityHint = "顯示其他分頁"
+tabController.applyConfiguration(configuration, animated: false)
+~~~
+
+收進 More 選單的 Tab 不帶提示：選單只顯示每個 Tab 的標題與圖示。
 
 ## Navigation Container
 
@@ -802,7 +830,7 @@ Demo 支援啟動參數以便自動化截圖：`--badges`、`--many-tabs`、`--s
 
 ## 已知限制
 
-**Dynamic Type 只部分跟隨。** Tab Item 的 caption 與 `TeroNavigationBar` 的標題會跟著字級放大；其餘的 Appearance 字型與內容尺寸是固定值。這是明確的取捨，不是 bug。
+**Dynamic Type 只部分跟隨。** Tab Item 的 caption 與 `TeroNavigationBar` 的標題會跟著字級放大，無障礙字級時 Tab 的圖示與 Tab Bar 的高度也會（見[大字級與 VoiceOver](#大字級與-voiceover)）；其餘的 Appearance 字型與內容尺寸是固定值，Badge 也是。這是明確的取捨，不是 bug。
 
 自訂 chrome 的帶高若會隨字級改變，容器會在字級變動時自己重算；你自己改變了 chrome 的結構（換標題、Secondary 列出現或消失）則呼叫 `setNeedsChromeGeometryUpdate()`。
 

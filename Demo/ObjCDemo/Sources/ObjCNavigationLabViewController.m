@@ -243,6 +243,7 @@
             [[TeroTabActionItem alloc] initWithIdentifier:@"compose"
                                                     image:[UIImage systemImageNamed:@"square.and.pencil"]];
         action.accessibilityIdentifier = @"objclab.action.compose";
+        action.accessibilityHint = @"開啟撰寫畫面";
         [self.tabController setActionItem:action animated:YES];
         [self record:@"setActionItem(compose)"];
     }
