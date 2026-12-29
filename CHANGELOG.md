@@ -2,6 +2,26 @@
 
 Notable changes to Tero, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow the rules in the README's [API stability](README.md#api-stability) section.
 
+## [Unreleased]
+
+### Changed
+
+At the accessibility text sizes, AX1 to AX5, the tab bar's icons and height grow with the titles. Before, only the titles grew, without a limit, so at the largest sizes they filled the bar, pushed the icons against its top edge and ran past its bottom edge. The seven regular sizes, xSmall to xxxLarge, look and lay out exactly as they did in 2.3.
+
+- Titles stop growing at twice the point size of `titleFont` or `selectedTitleFont`. A title that fits its tab at the default text size is no longer truncated at a larger accessibility size: it shrinks to fit instead.
+- Icons and custom content are `contentSize` scaled by 1.1 at AX1 up to 1.5 at AX5.
+- `barHeight` (Classic) and `expandedHeight` (FloatingGlass) are a minimum at these sizes. The bar grows only if the icon and title do not fit with 6pt above and below. With the default settings and titled tabs, both styles are 70pt at AX1 and 82pt at AX5.
+- The room reserved for the bar in each screen's safe area follows its height, also when the text size changes while the app is running. If you lay content out from `barHeight` or `expandedHeight` yourself, use the safe area or the bar's frame instead; a height you already enlarge for accessibility sizes is kept if the content fits in it.
+- There is no setting to turn this off.
+
+### Added
+
+- `accessibilityHint` on `TeroTabItem`, `TeroTabActionItem` and `TeroTabMoreItem` reaches the control VoiceOver reads, in both styles, from Swift and Objective-C. It is inherited from `NSObject`, so it could already be set, but it was dropped. If your app sets one today, VoiceOver starts reading it after this update. Without one nothing changes: there is no default hint.
+
+### Fixed
+
+- A FloatingGlass bar that was minimized when the text size changed to an accessibility size stayed minimized until something else laid the screen out. It now expands right away, and so does the room reserved for it.
+
 ## [2.3.0] - 2026-12-16
 
 ### Added

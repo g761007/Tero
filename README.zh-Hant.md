@@ -482,6 +482,23 @@ func updateContentView(_ contentView: UIView,
 
 此 optional 回呼屬於既有 `TeroTabInteractiveContentProvider`，Action 也可接收；舊 Provider 不需修改。Reduce Motion／無動畫直接送端點。Selection 與收合進度可同時更新，Consumer 應避免讓兩者搶寫同一動畫游標。
 
+### 大字級與 VoiceOver
+
+一般的七個字級（xSmall 到 xxxLarge），Tab 的圖示與 Bar 的高度就是你設定的值，只有標題會縮放。五個無障礙字級（AX1 到 AX5）時三者一起長：
+
+- **標題**：跟著字級放大，最多到 `titleFont`、`selectedTitleFont` 字級的兩倍；再大的話，一格連兩個字都放不下。比格子寬的標題先縮小，縮到底才截斷；預設字級放得下的標題，在 AX5 也放得下。
+- **圖示**：`contentSize` 在 AX1 乘 1.1，每級多 0.1，到 AX5 是 1.5。不會放大到比格子寬，也不會放大到超出 FloatingGlass 的 Action 那個圓。自訂內容拿到的是同一個尺寸。
+- **高度**：`barHeight`（Classic）與 `expandedHeight`（FloatingGlass）變成下限。圖示與標題加上下各 6pt 放得下，就維持你設的高度；放不下才長高到剛好放得下。只有圖示的 Bar 長得比較少。預設設定、有標題時，兩種 Style 在 AX5 都是 82pt。各畫面 safe area 裡讓出來的空間跟著變，App 執行中改字級也一樣。
+
+圓角、Action 的大小、內距、間距與 Badge 維持你設定的值。Tab 指定的 `selectionSize` 會加高，加的量等於 Bar 長高的量。無障礙字級時 FloatingGlass 不會最小化。
+
+`TeroTabItem`、`TeroTabActionItem`、`TeroTabMoreItem` 的 `accessibilityLabel` 與 `accessibilityHint` 會傳到 VoiceOver 真正讀的控制項。沒有設定提示就沒有提示，套件不給預設文字。與 Item 的其他屬性一樣，改了之後要呼叫 `reloadTab(withIdentifier:animated:)` 或 `reloadAllTabs(animated:)`：
+
+~~~swift
+home.item.accessibilityHint = "點兩下回到最上面"
+compose.accessibilityHint = "開啟新的草稿"      // TeroTabActionItem
+~~~
+
 ## Navigation Container
 
 `TeroNavigationContainer` 是自建的 stack 容器。它不是 `UINavigationController` 的子類，也不追求與它 API 相容——`UINavigationBar` 的版面沒有被凍進這個套件的公開 API，頂部 chrome 完全由畫面自己提供。
@@ -802,7 +819,7 @@ Demo 支援啟動參數以便自動化截圖：`--badges`、`--many-tabs`、`--s
 
 ## 已知限制
 
-**Dynamic Type 只部分跟隨。** Tab Item 的 caption 與 `TeroNavigationBar` 的標題會跟著字級放大；其餘的 Appearance 字型與內容尺寸是固定值。這是明確的取捨，不是 bug。
+**Dynamic Type 只部分跟隨。** Tab Item 的 caption 與 `TeroNavigationBar` 的標題會跟著字級放大，無障礙字級時 Tab 的圖示與 Tab Bar 的高度也會（見[大字級與 VoiceOver](#大字級與-voiceover)）；其餘的 Appearance 字型與內容尺寸是固定值，Badge 也是。這是明確的取捨，不是 bug。
 
 自訂 chrome 的帶高若會隨字級改變，容器會在字級變動時自己重算；你自己改變了 chrome 的結構（換標題、Secondary 列出現或消失）則呼叫 `setNeedsChromeGeometryUpdate()`。
 
