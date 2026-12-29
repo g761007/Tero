@@ -85,6 +85,7 @@ public final class TeroTabBarController: UIViewController {
     private var reservedPresentationState: TeroTabBarPresentationState = .expanded
     private var safeAreaLedger = TeroSafeAreaLedger(edge: .bottom)
     private var lastHorizontalSizeClass: UIUserInterfaceSizeClass = .unspecified
+    private var lastBarHeight: CGFloat?
 
     /// 介於 `viewWillAppear` 與 `viewDidDisappear` 之間為 true。
     private var isContainerAppeared = false
@@ -221,6 +222,18 @@ public final class TeroTabBarController: UIViewController {
             if TeroAccessibility.isReduceMotionEnabled() { self.visibilityCoordinator.settle() }
             self.updateTabBarGeometry()
             self.view.layoutIfNeeded()
+        }
+        tabBar.onTextSizeChange = { [weak self] in
+            guard let self else { return }
+            // 無障礙字級不能最小化，Bar 會由 `viewDidLayoutSubviews` 展開；程式設的最小化連保留的
+            // 高度也要一起展開，否則內容會被蓋住。
+            if self.reservedPresentationState == .minimized, !self.tabBar.canMinimize {
+                self.reservedPresentationState = .expanded
+                self.updateChildSafeAreaInsets()
+            }
+            self.updateBarHeightIfNeeded()
+            // 高度沒變也要重排一次，上面說的展開才會發生。
+            self.view.setNeedsLayout()
         }
         tabBar.onSelectItem = { [weak self] visibleIndex in
             self?.selectVisibleItem(at: visibleIndex)
@@ -852,6 +865,19 @@ public final class TeroTabBarController: UIViewController {
         tabBar.retainedContentKeys = Set(resolution.overflowIndices.map { tabs[$0].identifier })
         tabBar.apply(model: model, animated: animated)
         tabBar.moreMenu = makeOverflowMenuIfNeeded()
+        updateBarHeightIfNeeded()
+    }
+
+    /// 無障礙字級時 Bar 的高度取決於字級，以及分頁有沒有圖示與標題（見 `TeroLargeTextMetrics`）。
+    /// 一般字級只取決於設定。
+    private func updateBarHeightIfNeeded() {
+        let height = tabBar.contentHeight(for: .expanded)
+        guard height != lastBarHeight else { return }
+        lastBarHeight = height
+        updateTabBarGeometry(state: navigationTransaction.map {
+            isPresentationStateLocked ? .hidden : $0.destinationState
+        })
+        updateChildSafeAreaInsets()
     }
 
     /// 任一 Overflow Tab 有 Badge 時 More 顯示圓點。V1 不做數值加總（計畫書 §43）。

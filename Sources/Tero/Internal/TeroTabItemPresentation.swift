@@ -19,6 +19,10 @@ internal struct TeroTabItemPresentation {
     internal var accessibilityHint: String?
     internal var accessibilityIdentifier: String?
 
+    /// 與 `TeroTabItemView` 判斷要不要顯示圖示、標題的條件相同。
+    internal var hasImage: Bool { contentProvider != nil || image != nil || selectedImage != nil }
+    internal var hasTitle: Bool { !(title?.isEmpty ?? true) }
+
     internal static let moreKey = "__tero.more__"
     internal static let actionKey = "__tero.action__"
 
