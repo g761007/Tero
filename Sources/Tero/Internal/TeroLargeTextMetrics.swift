@@ -46,7 +46,8 @@ internal struct TeroLargeTextMetrics {
     /// 等比放大，寬不超過 `maximumWidth`；放不下時最少維持 App 指定的大小。
     internal func iconSize(_ size: CGSize, maximumWidth: CGFloat = .greatestFiniteMagnitude) -> CGSize {
         guard size.width > 0 else { return size }
-        let scale = max(1, min(iconScale, maximumWidth / size.width))
+        let scale = min(iconScale, maximumWidth / size.width)
+        guard scale > 1 else { return size }
         return CGSize(width: (size.width * scale).rounded(), height: (size.height * scale).rounded())
     }
 
@@ -60,13 +61,24 @@ internal struct TeroLargeTextMetrics {
 
     /// 標題可以縮到多小。
     ///
-    /// 下限換算回 App 指定的字級，所以預設字級下放得進格位的標題，放大之後也不會被截斷。
-    internal func minimumTitleScale(
-        _ appearance: TeroTabItemAppearance, normal: CGFloat, widthRatio: CGFloat
+    /// `scale` 是相對於 App 指定字級的下限。換算之後，放大的標題最小會縮到和預設字級一樣小，不會更小。
+    internal func minimumTitleScale(_ font: UIFont, scale: CGFloat) -> CGFloat {
+        scale * font.pointSize / titleFont(font).pointSize
+    }
+
+    /// 標題左右各留多少。
+    ///
+    /// 大字級的標題常常佔滿整格，留白才不會和隔壁的標題相連，也不會碰到膠囊的圓角。
+    /// 縮到下限還是放不下時不留：可用的寬度與一般字級相同，預設字級放得下的標題就不會被截斷。
+    /// 兩種狀態的字型取較寬的那個，切換選取時留白才不會變。
+    internal func titleInset(
+        _ title: String?, width: CGFloat, appearance: TeroTabItemAppearance, minimumScale: CGFloat
     ) -> CGFloat {
-        let ratios = [appearance.titleFont, appearance.selectedTitleFont].map {
-            $0.pointSize / titleFont($0).pointSize
-        }
-        return normal * (ratios.min() ?? 1) * widthRatio
+        let narrowest = [appearance.titleFont, appearance.selectedTitleFont].map { font in
+            ((title ?? "") as NSString).size(
+                withAttributes: [.font: font.withSize(font.pointSize * minimumScale)]
+            ).width
+        }.max() ?? 0
+        return ceil(narrowest) <= width - Self.padding * 2 ? Self.padding : 0
     }
 }

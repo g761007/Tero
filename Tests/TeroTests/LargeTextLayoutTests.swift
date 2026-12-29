@@ -223,6 +223,38 @@ final class LargeTextLayoutTests: TeroTabBarControllerTestCase {
         }
     }
 
+    /// 長標題再怎麼縮，也不能比預設字級的下限還小；切換選取時寬度也不能跳。
+    func test_titlesNeverShrinkBelowTheDefaultSizeLimit() throws {
+        let titles = ["Notifications", "我的最愛清單", "Leaderboard", "設定"]
+        for style in styles {
+            for width in [320, 390] as [CGFloat] {
+                for size in Self.accessibilitySizes {
+                    let context = "\(style.rawValue) \(width) \(size.rawValue)"
+                    let controller = show(
+                        style: style, size: size, tabs: makeTabs(titles), action: true, width: width
+                    ) { $0.itemAppearance.selectedTitleFont = .systemFont(ofSize: 11, weight: .semibold) }
+                    let labels = try (0..<4).map { try XCTUnwrap(parts("t\($0)", in: controller).title) }
+                    let widths = labels.map(\.frame.width)
+                    for (index, label) in labels.enumerated() {
+                        let configured: CGFloat = index == 0 ? 11 : 10
+                        XCTAssertEqual(
+                            label.font.pointSize * label.minimumScaleFactor, configured * 0.7, accuracy: 0.01, context
+                        )
+                    }
+                    // 短標題維持留白，不會和隔壁的標題相連。
+                    let slot = try parts("t3", in: controller).control.bounds.width
+                    XCTAssertEqual(widths[3], slot - 12, accuracy: 0.01, context)
+
+                    controller.selectTab(withIdentifier: "t2", animated: false)
+                    settle(controller)
+                    XCTAssertEqual(labels.map(\.frame.width), widths, context)
+                    XCTAssertEqual(labels[2].font.pointSize * labels[2].minimumScaleFactor, 7.7, accuracy: 0.01, context)
+                    XCTAssertEqual(labels[0].font.pointSize * labels[0].minimumScaleFactor, 7, accuracy: 0.01, context)
+                }
+            }
+        }
+    }
+
     func test_iconOnlyTabsDoNotReserveRoomForATitle() throws {
         for style in styles {
             let titled = contentHeight(show(style: style, size: largest))
@@ -233,6 +265,27 @@ final class LargeTextLayoutTests: TeroTabBarControllerTestCase {
             XCTAssertNil(tab.title)
             XCTAssertEqual(tab.icon?.bounds.size, CGSize(width: 42, height: 42))
             XCTAssertEqual(try XCTUnwrap(tab.icon).center.y, tab.control.bounds.midY, accuracy: 1)
+        }
+    }
+
+    /// 分頁都沒有標題，只有「更多」有：高度要照「更多」算。
+    func test_titledMoreFitsWhenTheTabsHaveOnlyIcons() throws {
+        for style in styles {
+            let controller = show(style: style, size: largest, tabs: makeTabs([nil, nil, nil, nil])) {
+                $0.compact.maximumVisibleItems = 3
+                $0.moreItem.title = "更多"
+                $0.moreItem.image = UIImage(systemName: "ellipsis")
+            }
+            let more = try parts("more", in: controller)
+            let icon = try XCTUnwrap(more.icon)
+            let label = try XCTUnwrap(more.title)
+
+            XCTAssertNil(try parts("t0", in: controller).title, "前提：分頁沒有標題")
+            XCTAssertGreaterThanOrEqual(icon.center.y - icon.bounds.height / 2, 5)
+            XCTAssertLessThanOrEqual(icon.center.y + icon.bounds.height / 2, label.frame.minY)
+            XCTAssertLessThanOrEqual(label.frame.maxY, more.control.bounds.height - 5)
+            XCTAssertGreaterThanOrEqual(label.frame.height, label.font.lineHeight)
+            XCTAssertLessThanOrEqual(narrowestWidth(of: label), label.bounds.width)
         }
     }
 
@@ -276,11 +329,38 @@ final class LargeTextLayoutTests: TeroTabBarControllerTestCase {
     }
 
     func test_wideIconStaysInsideItsSlot() throws {
-        let controller = show(style: .floatingGlass, size: largest, action: true, width: 320) {
-            $0.itemAppearance.contentSize = CGSize(width: 48, height: 24)
+        var limited = 0, kept = 0
+        for style in styles {
+            for width in [320, 390] as [CGFloat] {
+                let context = "\(style.rawValue) \(width)"
+                let configured = CGSize(width: 48, height: 24)
+                let controller = show(style: style, size: largest, action: true, width: width) {
+                    $0.itemAppearance.contentSize = configured
+                }
+                let tab = try parts("t0", in: controller)
+                let icon = try XCTUnwrap(tab.icon).bounds.size
+                let room = tab.control.bounds.width - 12
+                if room > configured.width {
+                    limited += 1
+                    XCTAssertGreaterThan(icon.width, configured.width, context)
+                    XCTAssertLessThanOrEqual(icon.width, room, context)
+                    XCTAssertEqual(icon.width / icon.height, 2, accuracy: 0.1, context)
+                } else {
+                    kept += 1
+                    XCTAssertEqual(icon, configured, "\(context)：App 指定的大小不能縮小")
+                }
+            }
         }
-        let tab = try parts("t0", in: controller)
-        XCTAssertLessThanOrEqual(try XCTUnwrap(tab.icon).bounds.width, tab.control.bounds.width)
+        XCTAssertGreaterThan(limited, 0, "前提：至少有一格放得下比原本大的圖示")
+        XCTAssertGreaterThan(kept, 0, "前提：至少有一格比 App 指定的圖示窄")
+    }
+
+    func test_glassActionIconKeepsItsOwnLimit() throws {
+        let controller = show(style: .floatingGlass, size: largest, action: true)
+        try XCTSkipUnless(controller.tabBarStyle == .floatingGlass, "FloatingGlass 需要 iOS 26")
+        let action = try parts("action", in: controller)
+        let side = min(action.control.bounds.width, action.control.bounds.height)
+        XCTAssertEqual(try XCTUnwrap(action.icon).bounds.width, min(42, side * 0.7), accuracy: 0.5)
     }
 
     func test_selectionOutlineCoversTheEnlargedContent() throws {
