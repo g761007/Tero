@@ -17,7 +17,7 @@ final class AccessibilityHintTests: TeroTabBarControllerTestCase {
         configuration.moreItem.accessibilityHint = moreHint
         let controller = makeController(configuration: configuration)
         let hinted = makeTab("hinted")
-        hinted.item.accessibilityHint = "點兩下回到最上面"
+        hinted.item.accessibilityHint = "顯示最新的訊息"
         controller.setTabs([hinted, makeTab("plain"), makeTab("t2"), makeTab("t3")],
                            selectedIdentifier: "hinted", animated: false)
         present(controller)
@@ -35,7 +35,7 @@ final class AccessibilityHintTests: TeroTabBarControllerTestCase {
         for style in styles {
             let controller = makePresentedController(style: style)
 
-            XCTAssertEqual(tabBarControl(for: "hinted", in: controller)?.accessibilityHint, "點兩下回到最上面")
+            XCTAssertEqual(tabBarControl(for: "hinted", in: controller)?.accessibilityHint, "顯示最新的訊息")
         }
     }
 
@@ -53,6 +53,20 @@ final class AccessibilityHintTests: TeroTabBarControllerTestCase {
 
         XCTAssertEqual(controller.currentConfiguration().moreItem.accessibilityHint, "其餘分頁")
         XCTAssertEqual(tabBarControl(for: "more", in: controller)?.accessibilityHint, "其餘分頁")
+    }
+
+    /// 設定存的是複本，所以改原本的物件再 reload 不會生效，要重新套用設定。
+    func test_changingTheMoreHintAtRuntimeNeedsApplyConfiguration() {
+        for style in styles {
+            let controller = makePresentedController(style: style, maximumVisibleItems: 3, moreHint: "其餘分頁")
+            let configuration = controller.currentConfiguration()
+            configuration.moreItem.accessibilityHint = "顯示其他分頁"
+            controller.reloadAllTabs(animated: false)
+            XCTAssertEqual(tabBarControl(for: "more", in: controller)?.accessibilityHint, "其餘分頁")
+
+            controller.applyConfiguration(configuration, animated: false)
+            XCTAssertEqual(tabBarControl(for: "more", in: controller)?.accessibilityHint, "顯示其他分頁")
+        }
     }
 
     func test_noHintMeansNil() throws {
