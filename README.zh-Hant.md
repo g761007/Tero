@@ -486,18 +486,29 @@ func updateContentView(_ contentView: UIView,
 
 一般的七個字級（xSmall 到 xxxLarge），Tab 的圖示與 Bar 的高度就是你設定的值，只有標題會縮放。五個無障礙字級（AX1 到 AX5）時三者一起長：
 
-- **標題**：跟著字級放大，最多到 `titleFont`、`selectedTitleFont` 字級的兩倍；再大的話，一格連兩個字都放不下。比格子寬的標題先縮小，縮到底才截斷；預設字級放得下的標題，在 AX5 也放得下。
-- **圖示**：`contentSize` 在 AX1 乘 1.1，每級多 0.1，到 AX5 是 1.5。不會放大到比格子寬，也不會放大到超出 FloatingGlass 的 Action 那個圓。自訂內容拿到的是同一個尺寸。
+- **標題**：跟著字級放大，最多到 `titleFont`、`selectedTitleFont` 字級的兩倍；再大的話，一格連兩個字都放不下。比格子寬的標題先縮小，最小縮到和預設字級一樣（10pt 的字型是 7pt），還放不下才截斷；預設字級放得下的標題，在 AX5 也放得下。
+- **圖示**：`contentSize` 在 AX1 乘 1.1，每級多 0.1，到 AX5 是 1.5。最多放大到格寬扣掉左右各 6pt，也不會放大到超出 FloatingGlass 的 Action 那個圓，而且不會比你設定的小。自訂內容拿到的是同一個尺寸。App 如果已經自己為無障礙字級放大 `contentSize`，請改回一般字級的數字，否則會放大兩次。
 - **高度**：`barHeight`（Classic）與 `expandedHeight`（FloatingGlass）變成下限。圖示與標題加上下各 6pt 放得下，就維持你設的高度；放不下才長高到剛好放得下。只有圖示的 Bar 長得比較少。預設設定、有標題時，兩種 Style 在 AX5 都是 82pt。各畫面 safe area 裡讓出來的空間跟著變，App 執行中改字級也一樣。
 
 圓角、Action 的大小、內距、間距與 Badge 維持你設定的值。Tab 指定的 `selectionSize` 會加高，加的量等於 Bar 長高的量。無障礙字級時 FloatingGlass 不會最小化。
 
-`TeroTabItem`、`TeroTabActionItem`、`TeroTabMoreItem` 的 `accessibilityLabel` 與 `accessibilityHint` 會傳到 VoiceOver 真正讀的控制項。沒有設定提示就沒有提示，套件不給預設文字。與 Item 的其他屬性一樣，改了之後要呼叫 `reloadTab(withIdentifier:animated:)` 或 `reloadAllTabs(animated:)`：
+`TeroTabItem`、`TeroTabActionItem`、`TeroTabMoreItem` 的 `accessibilityLabel` 與 `accessibilityHint` 會傳到 VoiceOver 真正讀的控制項。沒有設定提示就沒有提示，套件不給預設文字。提示只講會發生什麼事，不講手勢，而且不論那個分頁有沒有選取都要成立。與 Tab、Action 的其他屬性一樣，改了之後要呼叫 `reloadTab(withIdentifier:animated:)` 或 `reloadAllTabs(animated:)`：
 
 ~~~swift
-home.item.accessibilityHint = "點兩下回到最上面"
+messages.item.accessibilityHint = "顯示最新的訊息"
 compose.accessibilityHint = "開啟新的草稿"      // TeroTabActionItem
+tabController.reloadAllTabs(animated: false)
 ~~~
+
+More 屬於設定，而 controller 存的是設定的複本，所以只 reload 讀不到改動。要改設定裡的 `moreItem` 再套用：
+
+~~~swift
+let configuration = tabController.currentConfiguration()
+configuration.moreItem.accessibilityHint = "顯示其他分頁"
+tabController.applyConfiguration(configuration, animated: false)
+~~~
+
+收進 More 選單的 Tab 不帶提示：選單只顯示每個 Tab 的標題與圖示。
 
 ## Navigation Container
 

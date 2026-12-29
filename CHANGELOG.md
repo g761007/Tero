@@ -8,15 +8,15 @@ Notable changes to Tero, newest first. The format follows [Keep a Changelog](htt
 
 At the accessibility text sizes, AX1 to AX5, the tab bar's icons and height grow with the titles. Before, only the titles grew, without a limit, so at the largest sizes they filled the bar, pushed the icons against its top edge and ran past its bottom edge. The seven regular sizes, xSmall to xxxLarge, look and lay out exactly as they did in 2.3.
 
-- Titles stop growing at twice the point size of `titleFont` or `selectedTitleFont`. A title that fits its tab at the default text size is no longer truncated at a larger accessibility size: it shrinks to fit instead.
-- Icons and custom content are `contentSize` scaled by 1.1 at AX1 up to 1.5 at AX5.
+- Titles stop growing at twice the point size of `titleFont` or `selectedTitleFont`. A title that fits its tab at the default text size is no longer truncated at a larger accessibility size: it shrinks to fit instead, to no less than the smallest size it could already have at the default text size (7pt for a 10pt font).
+- Icons and custom content are `contentSize` scaled by 1.1 at AX1 up to 1.5 at AX5, and at most the width of the tab less 6pt on each side. If your app already enlarges `contentSize` for accessibility sizes, go back to the number for regular sizes; otherwise it is enlarged twice.
 - `barHeight` (Classic) and `expandedHeight` (FloatingGlass) are a minimum at these sizes. The bar grows only if the icon and title do not fit with 6pt above and below. With the default settings and titled tabs, both styles are 70pt at AX1 and 82pt at AX5.
 - The room reserved for the bar in each screen's safe area follows its height, also when the text size changes while the app is running. If you lay content out from `barHeight` or `expandedHeight` yourself, use the safe area or the bar's frame instead; a height you already enlarge for accessibility sizes is kept if the content fits in it.
 - There is no setting to turn this off.
 
 ### Added
 
-- `accessibilityHint` on `TeroTabItem`, `TeroTabActionItem` and `TeroTabMoreItem` reaches the control VoiceOver reads, in both styles, from Swift and Objective-C. It is inherited from `NSObject`, so it could already be set, but it was dropped. If your app sets one today, VoiceOver starts reading it after this update. Without one nothing changes: there is no default hint.
+- `accessibilityHint` on `TeroTabItem`, `TeroTabActionItem` and `TeroTabMoreItem` reaches the control VoiceOver reads, in both styles, from Swift and Objective-C. It is inherited from `NSObject`, so it could already be set, but it was dropped. If your app sets one today, VoiceOver starts reading it after this update. Without one nothing changes: there is no default hint. After changing the hint of a tab or the action, call `reloadTab(withIdentifier:animated:)` or `reloadAllTabs(animated:)`; for More, change `moreItem` in the configuration and call `applyConfiguration(_:animated:)`. Tabs collected in the More menu do not carry their hints.
 
 ### Fixed
 
