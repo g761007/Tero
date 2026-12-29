@@ -291,11 +291,16 @@ final class LargeTextLayoutTests: TeroTabBarControllerTestCase {
                 let controller = show(style: style, size: .large, tabs: tabs) {
                     $0.itemAppearance.selectionIndicatorStyle = .always
                 }
+                // Classic 的外框要等選取變過一次才會定位。
+                controller.selectTab(withIdentifier: "t1", animated: false)
+                controller.selectTab(withIdentifier: "t0", animated: false)
+                settle(controller)
                 let tab = try parts("t0", in: controller)
                 let outline = try XCTUnwrap(
                     tab.control.superview?.subviews.compactMap { $0 as? TeroTabSelectionIndicatorView }.first
                 )
                 let initial = outline.frame
+                XCTAssertGreaterThan(initial.height, 0)
 
                 setTextSize(largest, for: controller)
                 let icon = try XCTUnwrap(tab.icon).frame
