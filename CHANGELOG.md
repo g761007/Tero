@@ -6,7 +6,7 @@ Notable changes to Tero, newest first. The format follows [Keep a Changelog](htt
 
 ### Fixed
 
-Both fixes apply only with `swipeSelectionMode = .drag`, which is off by default. With `.disabled` or `.swipe`, every delegate call and its order are the same as in 2.4.0.
+These fixes apply only with `swipeSelectionMode = .drag`, which is off by default. With `.disabled` or `.swipe`, every delegate call and its order are the same as in 2.4.0.
 
 - Dragging to a nearby tab and releasing no longer jumps back to the tab the drag started on. The drag selected the tab under the finger, and then the button that was pressed counted the same release as a tap, because a system button accepts a release up to about 70pt outside its edge. Tabs up to about 140pt wide could jump back even from the middle of the next tab, wider ones when released in its near part.
 - A release is reported to the delegate once. The same second tap also doubled the calls for an ordinary tap, so three things change for an app that uses `.drag`:
@@ -15,6 +15,7 @@ Both fixes apply only with `swipeSelectionMode = .drag`, which is off by default
   - A tab that `shouldSelect` rejects is asked about once instead of twice.
 
   For the same reason, More and a Classic action item no longer open or trigger when the finger was dragged from them to a tab, and releasing over More, a disabled tab or a rejected tab no longer reports `didReselect` for the tab the drag started on.
+- Tapping a Classic action item only triggers the action. Before, it also selected the tab nearest to the action, so pressing it could change tabs. Releasing a drag over the action item now selects nothing and calls no delegate method, where it used to select that nearest tab. With FloatingGlass the action has its own capsule, and nothing changes there.
 
 ## [2.4.0] - 2026-12-30
 

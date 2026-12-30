@@ -880,6 +880,11 @@ final class DragReleaseTests: TeroTabBarControllerTestCase {
 
     private var calls: CallRecorder!
 
+    private var isFloatingAvailable: Bool {
+        if #available(iOS 26, *) { return true }
+        return false
+    }
+
     override func setUp() {
         super.setUp()
         calls = CallRecorder()
@@ -1008,16 +1013,63 @@ final class DragReleaseTests: TeroTabBarControllerTestCase {
         }
     }
 
-    func test_theClassicActionTriggersOnlyWhenTheFingerLiftsOnIt() {
-        let controller = makeDragController(.classic, action: true)
-        calls.calls = []
+    /// Classic 的 Action 夾在 Tab 中間，但它是指令：手指放在它上面不選任何分頁。
+    func test_theClassicActionNeverSelectsATab() throws {
+        for direction in [UISemanticContentAttribute.forceLeftToRight, .forceRightToLeft] {
+            // Action 兩側各有相鄰（最近的那一格就是目前分頁）與不相鄰的。
+            for selected in ["t0", "t1", "t2", "t3"] {
+                let name = "\(direction.rawValue) 目前 \(selected)"
+                let controller = makeDragController(.classic, action: true)
+                controller.tabBar.semanticContentAttribute = direction
+                controller.tabBar.setNeedsLayout()
+                controller.selectTab(withIdentifier: selected, animated: false)
+                controller.view.layoutIfNeeded()
+                calls.calls = []
 
-        touch("action", "t3", in: controller)
-        XCTAssertEqual(calls.calls, ["should t3", "select t3"])
+                touch("action", in: controller)
+                XCTAssertEqual(calls.calls, ["action"], "點 Action，\(name)")
+                try assertAtRest(controller, on: selected, "點 Action，\(name)")
 
-        calls.calls = []
-        touch("action", in: controller)
-        XCTAssertEqual(calls.calls.last, "action", "直接點 Action 照常觸發")
+                for pressed in ["t0", "t1", "t2", "t3"] {
+                    calls.calls = []
+                    touch(pressed, "action", in: controller)
+                    XCTAssertEqual(calls.calls, [], "從 \(pressed) 拖到 Action，\(name)")
+                    try assertAtRest(controller, on: selected, "從 \(pressed) 拖到 Action，\(name)")
+                }
+
+                let other = selected == "t3" ? "t0" : "t3"
+                calls.calls = []
+                touch("action", other, in: controller)
+                XCTAssertEqual(calls.calls, ["should \(other)", "select \(other)"], "從 Action 拖到分頁，\(name)")
+            }
+        }
+    }
+
+    private func outline(in controller: TeroTabBarController) throws -> CGRect {
+        let container = try XCTUnwrap(tabBarControl(for: "t0", in: controller)?.superview)
+        let outline = try XCTUnwrap(container.subviews.lazy.compactMap { $0 as? TeroTabSelectionIndicatorView }.first)
+        XCTAssertFalse(outline.isHidden)
+        XCTAssertEqual(outline.alpha, 1)
+        return outline.frame
+    }
+
+    /// 外框、每一格的進度都回到目前選取的那一格，重新排版之後也不會跑掉；沒有透鏡留著。
+    private func assertAtRest(_ controller: TeroTabBarController, on selected: String, _ name: String,
+                              file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertEqual(controller.selectedTab?.identifier, selected, name, file: file, line: line)
+        for step in ["放開後", "重新排版後"] {
+            let slot = try XCTUnwrap(tabBarControl(for: selected, in: controller)).frame
+            XCTAssertEqual(try outline(in: controller).midX, slot.midX, accuracy: 0.5, "\(step)，\(name)", file: file, line: line)
+            for tab in ["t0", "t1", "t2", "t3"] {
+                let item = try XCTUnwrap(tabBarControl(for: tab, in: controller) as? TeroTabItemView)
+                XCTAssertEqual(item.selectionProgress, tab == selected ? 1 : 0, accuracy: 0.001,
+                               "\(tab) 的進度，\(step)，\(name)", file: file, line: line)
+            }
+            controller.tabBar.setNeedsLayout()
+            controller.tabBar.layoutIfNeeded()
+        }
+        let lens = controller.tabBar.subviews.lazy.compactMap { $0 as? TeroTabSelectionIndicatorView }.first
+        XCTAssertEqual(lens?.isHidden, true, name, file: file, line: line)
     }
 
     /// 拖曳沒有決定結果時，按鈕的點擊是唯一的通知，不能一起擋掉。

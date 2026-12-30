@@ -1065,6 +1065,15 @@ public final class TeroTabBar: UIView {
             dragHandledView = dragGestureDelegate.pressedView.flatMap {
                 itemViews.contains($0) || $0 !== released ? $0 : nil
             }
+            // Action 是指令，不是格位：放在它上面什麼都不選。沒有新的選取把外框和進度帶走，
+            // 所以由這裡送回目前選取的那一格。
+            if let actionView, released === actionView {
+                animateIfMotionAllowed { [weak self] in
+                    self?.resetProgressToSelectedSlot()
+                    self?.renderSelectionGeometry()
+                }
+                return
+            }
             let staysOnSameSlot = (resolved == selectedSlotIndex)
             if let resolved {
                 commitSwipeSelection(atSlot: resolved)
