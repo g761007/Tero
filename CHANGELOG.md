@@ -16,6 +16,7 @@ These fixes apply only with `swipeSelectionMode = .drag`, which is off by defaul
 
   For the same reason, More and a Classic action item no longer open or trigger when the finger was dragged from them to a tab, and releasing over More, a disabled tab or a rejected tab no longer reports `didReselect` for the tab the drag started on.
 - Tapping a Classic action item only triggers the action. Before, it also selected the tab nearest to the action, so pressing it could change tabs. Releasing a drag over the action item now selects nothing and calls no delegate method, where it used to select that nearest tab. With FloatingGlass the action has its own capsule, and nothing changes there.
+- The selection outline returns to the selected tab when a drag or a tap ends on More, a disabled tab or a tab that `shouldSelect` rejects. Before, the selection stayed but the outline and the highlighted icon were left on the item under the finger.
 
 ## [2.4.0] - 2026-12-30
 

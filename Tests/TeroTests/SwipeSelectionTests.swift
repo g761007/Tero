@@ -1045,6 +1045,50 @@ final class DragReleaseTests: TeroTabBarControllerTestCase {
         }
     }
 
+    /// 放在 More、停用或被拒絕的分頁上，選取不變，外框也要回到目前選取的那一格。
+    func test_theOutlineReturnsWhenTheReleaseSelectsNothing() throws {
+        for style in [TeroTabBarStyle.floatingGlass, .classic] {
+            for direction in [UISemanticContentAttribute.forceLeftToRight, .forceRightToLeft] {
+                for target in ["t2", "t3", "more"] {
+                    // 從目前分頁拖過去、從別的分頁拖過去、直接點；最後一種的目前分頁收在 More 裡。
+                    for (selected, pressed) in [("t0", "t0"), ("t0", "t1"), ("t0", target), ("t5", "t1")] {
+                        let name = "\(style.rawValue) \(direction.rawValue) 目前 \(selected)，按 \(pressed) 放在 \(target)"
+                        let controller = makeDragController(style, tabs: 7, disabled: "t3")
+                        controller.tabBar.semanticContentAttribute = direction
+                        controller.tabBar.setNeedsLayout()
+                        controller.selectTab(withIdentifier: selected, animated: false)
+                        controller.view.layoutIfNeeded()
+                        calls.rejected = "t2"
+                        calls.calls = []
+
+                        if pressed == target { touch(target, in: controller) } else { touch(pressed, target, in: controller) }
+
+                        XCTAssertEqual(calls.calls, target == "t2" ? ["should t2"] : [], name)
+                        XCTAssertEqual(controller.presentedViewController != nil, pressed == "more", name)
+                        try assertAtRest(controller, on: selected, slot: selected == "t5" ? "more" : nil, name)
+                        calls.rejected = nil
+                    }
+                }
+            }
+        }
+    }
+
+    /// App 在通知裡改選別的分頁，外框停在 App 選的那一格，包含改回原本那一格。
+    func test_theOutlineEndsOnTheTabTheAppPicks() throws {
+        for style in [TeroTabBarStyle.floatingGlass, .classic] {
+            for picked in ["t2", "t0"] {
+                let controller = makeDragController(style)
+                calls.onSelect = { [weak self, weak controller] in
+                    self?.calls.onSelect = nil
+                    controller?.selectTab(withIdentifier: picked, animated: true)
+                }
+                touch("t0", "t1", in: controller)
+                waitUntil("外框停下") { !controller.tabBar.isSelectionTransitionRunningForTesting }
+                try assertAtRest(controller, on: picked, "\(style.rawValue) App 選 \(picked)")
+            }
+        }
+    }
+
     private func outline(in controller: TeroTabBarController) throws -> CGRect {
         let container = try XCTUnwrap(tabBarControl(for: "t0", in: controller)?.superview)
         let outline = try XCTUnwrap(container.subviews.lazy.compactMap { $0 as? TeroTabSelectionIndicatorView }.first)
@@ -1054,15 +1098,18 @@ final class DragReleaseTests: TeroTabBarControllerTestCase {
     }
 
     /// 外框、每一格的進度都回到目前選取的那一格，重新排版之後也不會跑掉；沒有透鏡留著。
-    private func assertAtRest(_ controller: TeroTabBarController, on selected: String, _ name: String,
+    private func assertAtRest(_ controller: TeroTabBarController, on selected: String, slot slotName: String? = nil, _ name: String,
                               file: StaticString = #filePath, line: UInt = #line) throws {
         XCTAssertEqual(controller.selectedTab?.identifier, selected, name, file: file, line: line)
         for step in ["放開後", "重新排版後"] {
-            let slot = try XCTUnwrap(tabBarControl(for: selected, in: controller)).frame
+            let slot = try XCTUnwrap(tabBarControl(for: slotName ?? selected, in: controller)).frame
             XCTAssertEqual(try outline(in: controller).midX, slot.midX, accuracy: 0.5, "\(step)，\(name)", file: file, line: line)
-            for tab in ["t0", "t1", "t2", "t3"] {
-                let item = try XCTUnwrap(tabBarControl(for: tab, in: controller) as? TeroTabItemView)
-                XCTAssertEqual(item.selectionProgress, tab == selected ? 1 : 0, accuracy: 0.001,
+            for tab in ["t0", "t1", "t2", "t3", "more"] {
+                guard let item = tabBarControl(for: tab, in: controller) as? TeroTabItemView else {
+                    XCTAssertEqual(tab, "more", name, file: file, line: line)
+                    continue
+                }
+                XCTAssertEqual(item.selectionProgress, tab == slotName ?? selected ? 1 : 0, accuracy: 0.001,
                                "\(tab) 的進度，\(step)，\(name)", file: file, line: line)
             }
             controller.tabBar.setNeedsLayout()
