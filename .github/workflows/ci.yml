@@ -1,7 +1,8 @@
 name: CI
 
-# 五個 job 只在 g761007/Tero 自動執行；fork 與其他副本要跑時，用 Actions 頁面的
-# Run workflow 手動觸發。合併前在本機跑同一組指令：./Scripts/verify-local.sh。
+# 只在 g761007/Tero 自動執行；fork 與其他副本要跑時，用 Actions 頁面的
+# Run workflow 手動觸發。合併前在本機跑同一組檢查：./Scripts/verify-local.sh。
+# 增減檢查時兩邊一起改，順序保持一致。
 
 on:
   push:
@@ -13,6 +14,9 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: read
+
 env:
   # 兩條交付路徑都以同一個模擬器驗證。
   # 不指定 OS 時 xcodebuild 解析為 latest，因此機型必須是每一代 runtime 都提供的
@@ -22,15 +26,22 @@ env:
   TERO_DEVICE: iPhone 17
 
 jobs:
-  test:
-    name: Swift 測試
+  # 全部檢查放在同一個 job：每個 job 都要各等一台 macOS runner，拆開時少一台就整次算失敗。
+  verify:
+    name: macOS 驗證
     if: github.repository == 'g761007/Tero' || github.event_name == 'workflow_dispatch'
     runs-on: macos-latest
+    # 各步驟的上限至少是實測最慢值的兩倍，合計 80 分鐘，另留 10 分鐘給 checkout、文字守門與上傳。
+    # job 的上限必須大於各步驟上限的總和：job 逾時會取消剩下的步驟，單一步驟逾時只算那一步失敗，
+    # 其他檢查照跑。
+    timeout-minutes: 90
     steps:
+      # 準備步驟。任何一步失敗，後面的準備步驟會跳過，prepared 也就不會是 success。
       - uses: actions/checkout@v5
-      - name: 確認工具鏈有 iOS 26 SDK
+      - name: 準備：確認工具鏈有 iOS 26 SDK
         # FloatingGlass 需要 iOS 26 SDK 才能編譯（UIGlassEffect）。
         # runner 的 Xcode 若較舊，這裡會明確失敗，而不是在編譯階段丟一堆錯。
+        timeout-minutes: 5
         run: |
           xcodebuild -version
           swift --version
@@ -39,47 +50,51 @@ jobs:
             xcodebuild -showsdks
             exit 1
           fi
-      - name: 測試
-        run: |
-          xcodebuild test \
-            -scheme Tero \
-            -destination "$(./Scripts/resolve-simulator.sh)" \
-            -resultBundlePath TestResults.xcresult
-      - uses: actions/upload-artifact@v7
-        if: failure()
-        with:
-          name: test-results
-          path: TestResults.xcresult
+      - name: 準備：安裝 xcodegen 與 cocoapods
+        # 必須是最後一個準備步驟：下面每一項檢查都以它的結果判斷環境是否備妥。
+        # xcodegen 產 Demo 與 fixture 的 .xcodeproj；cocoapods 給 podspec 守門用。
+        # runner 映像檔通常已內建 cocoapods，但寫出來比賭它在好。
+        id: prepared
+        timeout-minutes: 5
+        run: brew install xcodegen cocoapods
 
-  swift-demo:
-    name: Swift Demo（SPM）
-    if: github.repository == 'g761007/Tero' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - run: brew install xcodegen
-      - name: 產生並建置
+      # 檢查。條件都一樣：環境備妥就跑，不管前面的檢查是否失敗；任何一項失敗，整個 job 就是失敗。
+      # 文字守門排最前面，除了快，也因為這時還沒有任何步驟在工作目錄裡產生檔案。
+      - name: 守門：套件內不得依賴資源檔（ADR-0007）
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        run: ./Scripts/check-no-resources.sh
+      - name: 守門：套件內不得觸碰私有 API
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        run: ./Scripts/check-no-private-api.sh
+      - name: 守門：外觀更新請求必須成對
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        run: ./Scripts/check-appearance-update-pairing.sh
+      - name: 守門：拖曳手勢必須真的接到派送點
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        run: ./Scripts/check-drag-gesture-wiring.sh
+      - name: 守門：shell 變數展開在 UTF-8 locale 下安全
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        run: ./Scripts/check-shell-locale-safety.sh
+      - name: 守門：公開 API 與 Objective-C 介面 diff
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        timeout-minutes: 5
+        run: ./Scripts/check-public-api.sh
+      - name: 守門：podspec 要能被 Objective-C App 裝起來並編過
+        # runner 的 Xcode 26 裝了 Metal Toolchain 元件，TOOLCHAIN_DIR 因此指向它；CocoaPods 以
+        # ${TOOLCHAIN_DIR}/usr/lib/swift 設的搜尋路徑裡沒有 swiftCompatibility56，自己沒有 Swift
+        # 原始碼的 fixture App 就連結失敗（actions/runner-images#13135）。README 的 CocoaPods 一節寫了同一條。
+        # 只設在這一步：其他檢查用預設的工具鏈。
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        timeout-minutes: 5
+        env:
+          TOOLCHAINS: com.apple.dt.toolchain.XcodeDefault
+        run: ./Scripts/check-podspec.sh
+      - name: 建置：Objective-C Demo（source drop）
+        # 這條路徑驗證的是「套件原始碼直接編進 ObjC App target」，不經 SPM。
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        timeout-minutes: 7
         run: |
           # 在 cd 之前解析：Scripts/ 在 repo 根目錄，cd 之後這個相對路徑就不存在了。
-          dest=$(./Scripts/resolve-simulator.sh)
-          cd Demo/SwiftDemo
-          xcodegen generate
-          xcodebuild build \
-            -project SwiftDemo.xcodeproj \
-            -scheme SwiftDemo \
-            -destination "$dest"
-
-  objc-demo:
-    name: Objective-C Demo（source drop）
-    if: github.repository == 'g761007/Tero' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - run: brew install xcodegen
-      - name: 產生並建置
-        # 這條路徑驗證的是「套件原始碼直接編進 ObjC App target」，不經 SPM。
-        run: |
-          # 在 cd 之前解析，理由同上。
           dest=$(./Scripts/resolve-simulator.sh)
           cd Demo/ObjCDemo
           xcodegen generate
@@ -87,43 +102,35 @@ jobs:
             -project ObjCDemo.xcodeproj \
             -scheme ObjCDemo \
             -destination "$dest"
-
-  demo-launch:
-    name: Demo 啟動
-    if: github.repository == 'g761007/Tero' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      - run: brew install xcodegen
-      - name: 兩個 Demo 必須啟動得起來
+      - name: 建置：Swift Demo（SPM）
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        timeout-minutes: 8
+        run: |
+          # 在 cd 之前解析，理由同上。
+          dest=$(./Scripts/resolve-simulator.sh)
+          cd Demo/SwiftDemo
+          xcodegen generate
+          xcodebuild build \
+            -project SwiftDemo.xcodeproj \
+            -scheme SwiftDemo \
+            -destination "$dest"
+      - name: Swift 測試
+        id: tests
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        timeout-minutes: 20
+        run: |
+          xcodebuild test \
+            -scheme Tero \
+            -destination "$(./Scripts/resolve-simulator.sh)" \
+            -resultBundlePath TestResults.xcresult
+      - name: 上傳測試結果（只在測試失敗時）
+        if: ${{ !cancelled() && steps.tests.outcome == 'failure' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results
+          path: TestResults.xcresult
+      - name: Demo 啟動：兩個 Demo 必須啟動得起來
         # build 成功不代表跑得起來：iOS 26 的 scene lifecycle 缺失只會在啟動時失敗。
+        if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
+        timeout-minutes: 25
         run: ./Scripts/check-demos-launch.sh
-
-  guards:
-    name: 資源、私有 API 與公開 API 守門
-    if: github.repository == 'g761007/Tero' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    steps:
-      - uses: actions/checkout@v5
-      # xcodegen 產 fixture 的 .xcodeproj；cocoapods 給 podspec 守門用。
-      # runner 映像檔通常已內建 cocoapods，但寫出來比賭它在好。
-      - run: brew install xcodegen cocoapods
-      - name: 套件內不得依賴資源檔（ADR-0007）
-        run: ./Scripts/check-no-resources.sh
-      - name: 套件內不得觸碰私有 API
-        run: ./Scripts/check-no-private-api.sh
-      - name: 外觀更新請求必須成對
-        run: ./Scripts/check-appearance-update-pairing.sh
-      - name: 拖曳手勢必須真的接到派送點
-        run: ./Scripts/check-drag-gesture-wiring.sh
-      - name: shell 變數展開在 UTF-8 locale 下安全
-        run: ./Scripts/check-shell-locale-safety.sh
-      - name: podspec 要能被 Objective-C App 裝起來並編過
-        # runner 的 Xcode 26 裝了 Metal Toolchain 元件，TOOLCHAIN_DIR 因此指向它；CocoaPods 以
-        # ${TOOLCHAIN_DIR}/usr/lib/swift 設的搜尋路徑裡沒有 swiftCompatibility56，自己沒有 Swift
-        # 原始碼的 fixture App 就連結失敗（actions/runner-images#13135）。README 的 CocoaPods 一節寫了同一條。
-        env:
-          TOOLCHAINS: com.apple.dt.toolchain.XcodeDefault
-        run: ./Scripts/check-podspec.sh
-      - name: 公開 API 與 Objective-C 介面 diff
-        run: ./Scripts/check-public-api.sh

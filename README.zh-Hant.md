@@ -766,13 +766,22 @@ configuration.badgeBorderColor = pageBackgroundColor;
 
 ## 開發
 
-合併前的完整驗證跑這一支，它執行的是與 CI 五個 job 相同的指令：
+合併前的完整驗證跑這一支，它執行的是與 CI 相同的每一項檢查：
 
 ~~~bash
 ./Scripts/verify-local.sh
 ~~~
 
-CI（`.github/workflows/ci.yml`）在每次 push 到 `main` 與每個 pull request 上跑這五個 job。push 到 fork 不會觸發；要在 fork 上跑，用 Actions 頁面的 Run workflow。
+CI（`.github/workflows/ci.yml`）在每次 push 到 `main` 與每個 pull request 上，用一個 macOS job 跑這些檢查。前面的檢查失敗，後面的仍會跑完，所以一次就看得到全部的失敗。push 到 fork 不會觸發；要在 fork 上跑，用 Actions 頁面的 Run workflow。
+
+**CI 分不到機器時，改用本機結果當門檻。** GitHub 有時分不出 macOS runner，job 沒開始就被取消（annotation 是 `The job was not acquired by Runner of type hosted`）。同一個 commit 連續兩次這樣，就改走這一套：
+
+1. 把**同一個 commit** 重新 clone 到新的資料夾，工作目錄保持乾淨，完整跑一次 `./Scripts/verify-local.sh`。用新的資料夾，才不會沿用先前的建置產物。
+2. 把最後印出的摘要貼在 pull request：commit、Xcode 版本與結果。摘要寫著工作目錄不乾淨的不算。
+3. 全部通過，就可以合併與發布。
+4. 之後 GitHub 分得到機器時，補跑那個 commit 的 CI。補跑如果真的失敗，就要處理。
+
+這條規則只適用於 job 沒有開始的情況。**只要 CI 跑了才失敗，就要找出原因並修好**，不能用本機結果代替。
 
 個別指令：
 
