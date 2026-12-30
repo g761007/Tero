@@ -348,7 +348,7 @@ final class SwipeSelectionModeTests: TeroTabBarControllerTestCase {
     func test_tapStillWorksWhileSwipeIsEnabled() {
         let controller = makeController(mode: .drag)
 
-        tapTabBarItem("t1", in: controller)
+        tapTabBarItem("t1", in: controller, event: UIEvent())
 
         XCTAssertEqual(controller.selectedTab?.identifier, "t1", "啟用滑動不該讓點擊失效")
     }
@@ -369,6 +369,16 @@ private final class FakeDragRecognizer: UILongPressGestureRecognizer {
         set { stubbedState = newValue }
     }
     override func location(in view: UIView?) -> CGPoint { stubbedLocation }
+}
+
+/// 可以被指定按在哪個 view 上的觸控。
+private final class FakeTouch: UITouch {
+    private let stubbedView: UIView
+    init(on view: UIView) {
+        stubbedView = view
+        super.init()
+    }
+    override var view: UIView? { stubbedView }
 }
 
 /// 上一次的修正只有 resolver 落地、呼叫端沒改，而建置、594 個測試、六道守門**全綠**——
@@ -834,4 +844,380 @@ final class DragCallSiteTests: TeroTabBarControllerTestCase {
                        "拖曳的守門若沒解開，外框會永久鎖在手指離開的地方")
     }
 
+}
+
+// MARK: - 一次放開只通知一次
+
+/// 依序記下 delegate 的每一次呼叫。
+private final class CallRecorder: NSObject, TeroTabBarControllerDelegate {
+    var calls: [String] = []
+    var rejected: String?
+    var onSelect: (() -> Void)?
+
+    func teroTabBarController(_ tabController: TeroTabBarController, shouldSelect tab: TeroTab,
+                              source: TeroTabSelectionSource) -> Bool {
+        calls.append("should \(tab.identifier)")
+        return tab.identifier != rejected
+    }
+    func teroTabBarController(_ tabController: TeroTabBarController, didSelect tab: TeroTab,
+                              source: TeroTabSelectionSource) {
+        calls.append("select \(tab.identifier)")
+        onSelect?()
+    }
+    func teroTabBarController(_ tabController: TeroTabBarController, didReselect tab: TeroTab) {
+        calls.append("reselect \(tab.identifier)")
+    }
+    func teroTabBarController(_ tabController: TeroTabBarController, didTrigger actionItem: TeroTabActionItem) {
+        calls.append("action")
+    }
+}
+
+/// 拖曳不取消按鈕自己的觸控，所以同一次放開會先後收到拖曳的 `.ended` 與按鈕的點擊。
+///
+/// 按鈕容許手指離開多遠、兩者的先後，只有真的觸控驗得到；這裡守的是**兩者都來了之後**
+/// Bar 怎麼處理。`touch` 送的順序就是真的觸控量到的順序。
+final class DragReleaseTests: TeroTabBarControllerTestCase {
+
+    private var calls: CallRecorder!
+
+    private var isFloatingAvailable: Bool {
+        if #available(iOS 26, *) { return true }
+        return false
+    }
+
+    override func setUp() {
+        super.setUp()
+        calls = CallRecorder()
+    }
+
+    override func tearDown() {
+        calls = nil
+        super.tearDown()
+    }
+
+    private func makeDragController(
+        _ style: TeroTabBarStyle,
+        tabs count: Int = 4,
+        disabled: String? = nil,
+        action: Bool = false,
+        configure: (TeroTabBarConfiguration) -> Void = { _ in }
+    ) -> TeroTabBarController {
+        let configuration = TeroTabBarConfiguration.defaultConfiguration()
+        configuration.style = style
+        configuration.itemAppearance.selectionIndicatorStyle = .always
+        configuration.swipeSelectionMode = .drag
+        configuration.morePresentationStyle = .sheet
+        configure(configuration)
+        let controller = makeController(configuration: configuration)
+        controller.setTabs((0..<count).map { makeTab("t\($0)", enabled: "t\($0)" != disabled) },
+                           selectedIdentifier: "t0", animated: false)
+        if action {
+            let item = TeroTabActionItem(identifier: "action", image: nil)
+            item.accessibilityIdentifier = "tab.action"
+            controller.setActionItem(item, animated: false)
+        }
+        controller.delegate = calls
+        present(controller)
+        controller.view.layoutIfNeeded()
+        return controller
+    }
+
+    /// 手指按在 `view` 上。UIKit 在辨識器動作之前，先問它收不收這個觸控。
+    private func press(_ view: UIView, with recognizer: FakeDragRecognizer, in controller: TeroTabBarController) {
+        func search(_ view: UIView) -> UIGestureRecognizerDelegate? {
+            let drag = view.gestureRecognizers?.first { ($0 as? UILongPressGestureRecognizer)?.minimumPressDuration == 0 }
+            return drag?.delegate ?? view.subviews.lazy.compactMap(search).first
+        }
+        _ = search(controller.tabBar)?.gestureRecognizer?(recognizer, shouldReceive: FakeTouch(on: view))
+    }
+
+    /// 拖曳辨識器走到 `state`，手指在 `stop` 的正中央。
+    private func move(_ recognizer: FakeDragRecognizer, _ state: UIGestureRecognizer.State, at stop: String,
+                      in controller: TeroTabBarController, file: StaticString = #filePath, line: UInt = #line) {
+        guard let control = tabBarControl(for: stop, in: controller) else {
+            return XCTFail("找不到 \(stop)", file: file, line: line)
+        }
+        recognizer.stubbedState = state
+        recognizer.stubbedLocation = CGPoint(x: control.frame.midX, y: control.frame.midY)
+        controller.tabBar.simulateDrag(recognizer)
+    }
+
+    /// 一次完整的觸控：依序經過 `stops`，放開後按下的那顆按鈕也收到點擊。
+    private func touch(_ stops: String..., in controller: TeroTabBarController,
+                       interrupted: Bool = false, file: StaticString = #filePath, line: UInt = #line) {
+        let recognizer = FakeDragRecognizer()
+        recognizer.stubbedState = .possible
+        if let pressed = tabBarControl(for: stops[0], in: controller) { press(pressed, with: recognizer, in: controller) }
+        for (index, stop) in stops.enumerated() {
+            move(recognizer, index == 0 ? .began : .changed, at: stop, in: controller, file: file, line: line)
+        }
+        if interrupted {
+            NotificationCenter.default.post(name: UIApplication.willResignActiveNotification, object: nil)
+        }
+        recognizer.stubbedState = .ended
+        controller.tabBar.simulateDrag(recognizer)
+        tapTabBarItem(stops[0], in: controller, event: UIEvent())
+    }
+
+    func test_eachReleaseNotifiesOnceAndEndsWhereTheFingerLifts() {
+        let cases: [(stops: [String], rejected: String?, calls: [String], selected: String)] = [
+            (["t0", "t1"], nil, ["should t1", "select t1"], "t1"),
+            (["t2", "t1"], nil, ["should t1", "select t1"], "t1"),
+            (["t2", "t0"], nil, ["reselect t0"], "t0"),
+            (["t0", "t1", "t0"], nil, ["reselect t0"], "t0"),
+            (["t0", "t3"], nil, [], "t0"),
+            (["t0", "t1"], "t1", ["should t1"], "t0"),
+            (["t1"], nil, ["should t1", "select t1"], "t1"),
+            (["t1"], "t1", ["should t1"], "t0"),
+            (["t0"], nil, ["reselect t0"], "t0")
+        ]
+        for style in [TeroTabBarStyle.floatingGlass, .classic] {
+            for direction in [UISemanticContentAttribute.forceLeftToRight, .forceRightToLeft] {
+                for item in cases {
+                    let controller = makeDragController(style, disabled: "t3")
+                    controller.tabBar.semanticContentAttribute = direction
+                    controller.tabBar.setNeedsLayout()
+                    controller.view.layoutIfNeeded()
+                    calls.calls = []
+                    calls.rejected = item.rejected
+
+                    switch item.stops.count {
+                    case 1: touch(item.stops[0], in: controller)
+                    case 2: touch(item.stops[0], item.stops[1], in: controller)
+                    default: touch(item.stops[0], item.stops[1], item.stops[2], in: controller)
+                    }
+
+                    let name = "\(controller.tabBarStyle.rawValue) \(direction.rawValue) \(item.stops) 拒絕 \(item.rejected ?? "無")"
+                    XCTAssertEqual(calls.calls, item.calls, name)
+                    XCTAssertEqual(controller.selectedTab?.identifier, item.selected, name)
+                }
+            }
+        }
+    }
+
+    func test_moreOpensOnlyWhenTheFingerLiftsOnIt() {
+        for style in [TeroTabBarStyle.floatingGlass, .classic] {
+            let controller = makeDragController(style, tabs: 7)
+            calls.calls = []
+
+            touch("t0", "more", in: controller)
+            XCTAssertNil(controller.presentedViewController, "拖曳不開 More")
+            XCTAssertEqual(calls.calls, [], "手指不在 t0 上，不算重複點它")
+
+            touch("more", "t1", in: controller)
+            XCTAssertNil(controller.presentedViewController)
+            XCTAssertEqual(calls.calls, ["should t1", "select t1"])
+
+            touch("more", in: controller)
+            XCTAssertNotNil(controller.presentedViewController, "直接點 More 照常打開")
+        }
+    }
+
+    /// Classic 的 Action 夾在 Tab 中間，但它是指令：手指放在它上面不選任何分頁。
+    func test_theClassicActionNeverSelectsATab() throws {
+        for direction in [UISemanticContentAttribute.forceLeftToRight, .forceRightToLeft] {
+            // Action 兩側各有相鄰（最近的那一格就是目前分頁）與不相鄰的。
+            for selected in ["t0", "t1", "t2", "t3"] {
+                let name = "\(direction.rawValue) 目前 \(selected)"
+                let controller = makeDragController(.classic, action: true)
+                controller.tabBar.semanticContentAttribute = direction
+                controller.tabBar.setNeedsLayout()
+                controller.selectTab(withIdentifier: selected, animated: false)
+                controller.view.layoutIfNeeded()
+                calls.calls = []
+
+                touch("action", in: controller)
+                XCTAssertEqual(calls.calls, ["action"], "點 Action，\(name)")
+                try assertAtRest(controller, on: selected, "點 Action，\(name)")
+
+                for pressed in ["t0", "t1", "t2", "t3"] {
+                    calls.calls = []
+                    touch(pressed, "action", in: controller)
+                    XCTAssertEqual(calls.calls, [], "從 \(pressed) 拖到 Action，\(name)")
+                    try assertAtRest(controller, on: selected, "從 \(pressed) 拖到 Action，\(name)")
+                }
+
+                let other = selected == "t3" ? "t0" : "t3"
+                calls.calls = []
+                touch("action", other, in: controller)
+                XCTAssertEqual(calls.calls, ["should \(other)", "select \(other)"], "從 Action 拖到分頁，\(name)")
+            }
+        }
+    }
+
+    /// 放在 More、停用或被拒絕的分頁上，選取不變，外框也要回到目前選取的那一格。
+    func test_theOutlineReturnsWhenTheReleaseSelectsNothing() throws {
+        for style in [TeroTabBarStyle.floatingGlass, .classic] {
+            for direction in [UISemanticContentAttribute.forceLeftToRight, .forceRightToLeft] {
+                for target in ["t2", "t3", "more"] {
+                    // 從目前分頁拖過去、從別的分頁拖過去、直接點；最後一種的目前分頁收在 More 裡。
+                    for (selected, pressed) in [("t0", "t0"), ("t0", "t1"), ("t0", target), ("t5", "t1")] {
+                        let name = "\(style.rawValue) \(direction.rawValue) 目前 \(selected)，按 \(pressed) 放在 \(target)"
+                        let controller = makeDragController(style, tabs: 7, disabled: "t3")
+                        controller.tabBar.semanticContentAttribute = direction
+                        controller.tabBar.setNeedsLayout()
+                        controller.selectTab(withIdentifier: selected, animated: false)
+                        controller.view.layoutIfNeeded()
+                        calls.rejected = "t2"
+                        calls.calls = []
+
+                        if pressed == target { touch(target, in: controller) } else { touch(pressed, target, in: controller) }
+
+                        XCTAssertEqual(calls.calls, target == "t2" ? ["should t2"] : [], name)
+                        XCTAssertEqual(controller.presentedViewController != nil, pressed == "more", name)
+                        try assertAtRest(controller, on: selected, slot: selected == "t5" ? "more" : nil, name)
+                        calls.rejected = nil
+                    }
+                }
+            }
+        }
+    }
+
+    /// App 在通知裡改選別的分頁，外框停在 App 選的那一格，包含改回原本那一格。
+    func test_theOutlineEndsOnTheTabTheAppPicks() throws {
+        for style in [TeroTabBarStyle.floatingGlass, .classic] {
+            for picked in ["t2", "t0"] {
+                let controller = makeDragController(style)
+                calls.onSelect = { [weak self, weak controller] in
+                    self?.calls.onSelect = nil
+                    controller?.selectTab(withIdentifier: picked, animated: true)
+                }
+                touch("t0", "t1", in: controller)
+                waitUntil("外框停下") { !controller.tabBar.isSelectionTransitionRunningForTesting }
+                try assertAtRest(controller, on: picked, "\(style.rawValue) App 選 \(picked)")
+            }
+        }
+    }
+
+    private func outline(in controller: TeroTabBarController) throws -> CGRect {
+        let container = try XCTUnwrap(tabBarControl(for: "t0", in: controller)?.superview)
+        let outline = try XCTUnwrap(container.subviews.lazy.compactMap { $0 as? TeroTabSelectionIndicatorView }.first)
+        XCTAssertFalse(outline.isHidden)
+        XCTAssertEqual(outline.alpha, 1)
+        return outline.frame
+    }
+
+    /// 外框、每一格的進度都回到目前選取的那一格，重新排版之後也不會跑掉；沒有透鏡留著。
+    private func assertAtRest(_ controller: TeroTabBarController, on selected: String, slot slotName: String? = nil, _ name: String,
+                              file: StaticString = #filePath, line: UInt = #line) throws {
+        XCTAssertEqual(controller.selectedTab?.identifier, selected, name, file: file, line: line)
+        for step in ["放開後", "重新排版後"] {
+            let slot = try XCTUnwrap(tabBarControl(for: slotName ?? selected, in: controller)).frame
+            XCTAssertEqual(try outline(in: controller).midX, slot.midX, accuracy: 0.5, "\(step)，\(name)", file: file, line: line)
+            for tab in ["t0", "t1", "t2", "t3", "more"] {
+                guard let item = tabBarControl(for: tab, in: controller) as? TeroTabItemView else {
+                    XCTAssertEqual(tab, "more", name, file: file, line: line)
+                    continue
+                }
+                XCTAssertEqual(item.selectionProgress, tab == slotName ?? selected ? 1 : 0, accuracy: 0.001,
+                               "\(tab) 的進度，\(step)，\(name)", file: file, line: line)
+            }
+            controller.tabBar.setNeedsLayout()
+            controller.tabBar.layoutIfNeeded()
+        }
+        let lens = controller.tabBar.subviews.lazy.compactMap { $0 as? TeroTabSelectionIndicatorView }.first
+        XCTAssertEqual(lens?.isHidden, true, name, file: file, line: line)
+    }
+
+    /// 拖曳沒有決定結果時，按鈕的點擊是唯一的通知，不能一起擋掉。
+    func test_theTapStillCountsWhenTheDragDecidedNothing() throws {
+        let interrupted = makeDragController(.floatingGlass)
+        touch("t0", "t1", in: interrupted)
+        calls.calls = []
+        touch("t2", in: interrupted, interrupted: true)
+        XCTAssertEqual(calls.calls, ["should t2", "select t2"], "拖曳被中斷")
+
+        let withoutOutline = makeDragController(.classic) { $0.itemAppearance.selectionIndicatorStyle = .never }
+        calls.calls = []
+        touch("t1", in: withoutOutline)
+        XCTAssertEqual(calls.calls, ["should t1", "select t1"], "沒有外框，拖曳不會開始")
+    }
+
+    /// 擋掉的狀態只屬於那一次放開。
+    func test_theNextActivationIsNotSwallowed() {
+        let controller = makeDragController(.floatingGlass)
+        touch("t0", "t1", in: controller)
+        calls.calls = []
+
+        tapTabBarItem("t2", in: controller)
+        XCTAssertEqual(calls.calls, ["should t2", "select t2"], "不經過觸控的啟動與拖曳無關")
+
+        calls.calls = []
+        touch("t0", in: controller)
+        touch("t0", in: controller)
+        XCTAssertEqual(calls.calls, ["should t0", "select t0", "reselect t0"], "緊接著點兩下")
+    }
+
+    /// 換掉模式之後沒有拖曳會來清掉狀態；在 `didSelect` 裡換也一樣，而那一次放開仍然只算一次。
+    func test_leavingDragModeInsideTheSelectionKeepsTheNextTapWorking() {
+        let controller = makeDragController(.floatingGlass)
+        calls.onSelect = { [weak controller] in
+            guard let controller else { return }
+            let update = controller.currentConfiguration()
+            update.swipeSelectionMode = .disabled
+            controller.applyConfiguration(update, animated: false)
+        }
+        calls.calls = []
+
+        touch("t0", "t1", in: controller)
+        XCTAssertEqual(calls.calls, ["should t1", "select t1"])
+
+        // 清除排在主佇列上，排在它後面的完成了，它就完成了。
+        let cleared = expectation(description: "主佇列輪到下一個")
+        DispatchQueue.main.async { cleared.fulfill() }
+        wait(for: [cleared], timeout: 10)
+        calls.calls = []
+        tapTabBarItem("t0", in: controller, event: UIEvent())
+        XCTAssertEqual(calls.calls, ["should t0", "select t0"])
+    }
+
+    /// 兩隻拇指輪流點：第一根放開時拖曳就結束了，第二根按著的按鈕自己送點擊。
+    func test_theSecondFingersTapIsNotSwallowed() throws {
+        for style in [TeroTabBarStyle.floatingGlass, .classic] {
+            let controller = makeDragController(style)
+            let first = try XCTUnwrap(tabBarControl(for: "t1", in: controller))
+            let second = try XCTUnwrap(tabBarControl(for: "t3", in: controller))
+            let recognizer = FakeDragRecognizer()
+            recognizer.stubbedState = .possible
+            calls.calls = []
+
+            press(first, with: recognizer, in: controller)
+            move(recognizer, .began, at: "t1", in: controller)
+            press(second, with: recognizer, in: controller)
+            move(recognizer, .ended, at: "t1", in: controller)
+            tapTabBarItem("t1", in: controller, event: UIEvent())
+            tapTabBarItem("t3", in: controller, event: UIEvent())
+
+            XCTAssertEqual(calls.calls, ["should t1", "select t1", "should t3", "select t3"], "\(style.rawValue)")
+            XCTAssertEqual(controller.selectedTab?.identifier, "t3", "\(style.rawValue)")
+        }
+    }
+
+    /// 外層手勢讓拖曳晚一點才開始時，手指可能已經在隔壁；按下的仍是原本那一格。
+    /// 按到的也可能是格子裡的自訂內容，不是格子本身。
+    func test_thePressedTabIsKnownEvenWhenTheDragStartsLate() throws {
+        let controller = makeDragController(.classic)
+        let pressed = try XCTUnwrap(tabBarControl(for: "t0", in: controller)?.subviews.first)
+        let recognizer = FakeDragRecognizer()
+        recognizer.stubbedState = .possible
+        calls.calls = []
+
+        press(pressed, with: recognizer, in: controller)
+        move(recognizer, .began, at: "t1", in: controller)
+        move(recognizer, .ended, at: "t1", in: controller)
+        tapTabBarItem("t0", in: controller, event: UIEvent())
+
+        XCTAssertEqual(calls.calls, ["should t1", "select t1"])
+    }
+
+    /// 玻璃的 Action 在另一顆膠囊裡，按它不會開始拖曳，也就不會清掉上一次放開留下的狀態。
+    func test_theGlassActionStillTriggersAfterADrag() throws {
+        try XCTSkipUnless(isFloatingAvailable)
+        let controller = makeDragController(.floatingGlass, action: true)
+        touch("t0", "t1", in: controller)
+        calls.calls = []
+
+        tapTabBarItem("action", in: controller, event: UIEvent())
+        XCTAssertEqual(calls.calls, ["action"])
+    }
 }

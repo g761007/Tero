@@ -82,9 +82,20 @@ public final class TeroTabBar: UIView {
         dragRecognizer.isEnabled = (swipeSelectionMode == .drag)
         // `.drag` 由零秒長按驅動、touch-down 當下就接手，半秒的長按永遠等不到——兩者互斥。
         longPressRecognizer.isEnabled = isLongPressEnabled && swipeSelectionMode != .drag
+        // 離開 `.drag` 之後不再有 `.began` 來清它。等這次放開送完才清：
+        // App 可能就在這次放開的 `didSelect` 裡換模式。
+        if swipeSelectionMode != .drag, dragHandledView != nil {
+            DispatchQueue.main.async { [weak self] in self?.dragHandledView = nil }
+        }
     }
 
     private var isDraggingIndicator = false
+    /// 這次放開由拖曳決定時，按下的那一顆；`nil` 代表拖曳沒有決定。下一次按下時清掉。
+    ///
+    /// 拖曳不取消按鈕自己的觸控，而按鈕容許手指離開約 70pt 仍算點到。所以同一次放開，
+    /// 按下的那顆按鈕還會再送一次點擊：拖到隔壁會選回來，點一下會通知兩次。
+    /// 只記按下的那一顆：另一根手指按著的按鈕不屬於這次放開，它的點擊照常送。
+    private weak var dragHandledView: TeroTabItemView?
     private var dragStartFrame: CGRect = .zero
     private var lastDragFingerX: CGFloat = 0
     private var lastDragSampleTime: CFTimeInterval = 0
@@ -1011,6 +1022,7 @@ public final class TeroTabBar: UIView {
     private func handleDrag(_ recognizer: UIGestureRecognizer) {
         switch recognizer.state {
         case .began:
+            dragHandledView = nil
             guard showsSelectionIndicator, !selectionIndicator.isHidden else { return }
             // 只留選取格的最小化膠囊上只有一格，沒有東西可以拖到。
             guard !(presentationState == .minimized && minimizesToSelectedOnly) else { return }
@@ -1048,13 +1060,28 @@ public final class TeroTabBar: UIView {
             // 但外框此刻在手指離開的地方，不在格子上。拖曳期間 frame 歸手指所有，
             // 所以拖曳結束就得由這裡交還。
             hideSelectionLens()
-            let staysOnSameSlot = (resolved == selectedSlotIndex)
-            if let resolved {
-                commitSwipeSelection(atSlot: resolved)
+            let released = releaseView(atX: recognizer.location(in: itemsContainer).x, slot: resolved)
+            // 拖曳只選 Tab，所以手指還在按下的 More 或 Action 上時，仍由它們自己的按鈕送。
+            dragHandledView = dragGestureDelegate.pressedView.flatMap {
+                itemViews.contains($0) || $0 !== released ? $0 : nil
+            }
+            // Action 是指令，不是格位：放在它上面什麼都不選。
+            let target = (released != nil && released === actionView) ? nil : resolved
+            let previousSlot = selectedSlotIndex
+            if let target {
+                commitSwipeSelection(atSlot: target)
             }
             // 無論成功或被拒絕，都以目前 model 的選取為準重新定位。
             updateSelection(animated: true)
-            if staysOnSameSlot { settleIndicatorOntoSelectedSlot() }
+            if let target, target == previousSlot, itemViews.indices.contains(target) {
+                settleIndicatorOntoSelectedSlot()
+            } else if selectedSlotIndex == previousSlot, !selectionCoordinator.isRunning {
+                // 放在 Action、More、停用或被拒絕的分頁上：沒有新的選取把外框和進度帶走。
+                animateIfMotionAllowed { [weak self] in
+                    self?.resetProgressToSelectedSlot()
+                    self?.renderSelectionGeometry()
+                }
+            }
 
         default:
             break
@@ -1076,6 +1103,22 @@ public final class TeroTabBar: UIView {
         guard let target else { return }
         onSelectItem?(target)
         updateSelection(animated: true)
+    }
+
+    /// 手指放在哪一格。Classic 的 Action 夾在 Tab 中間，不是格位，要另外認。
+    private func releaseView(atX x: CGFloat, slot: Int?) -> TeroTabItemView? {
+        if let actionView, actionView.superview === itemsContainer,
+           (actionView.frame.minX...actionView.frame.maxX).contains(x) {
+            return actionView
+        }
+        return slot.map { slotViews[$0] }
+    }
+
+    /// 這次放開已經由拖曳處理，按鈕自己的點擊不再送。
+    ///
+    /// `event` 為 nil 代表不是觸控（例如旁白啟動），與拖曳無關。
+    private func isHandledByDrag(_ sender: TeroTabItemView, event: UIEvent?) -> Bool {
+        event != nil && sender === dragHandledView
     }
 
     private func commitSwipeSelection(atSlot slot: Int) {
@@ -1168,14 +1211,14 @@ public final class TeroTabBar: UIView {
 
         itemViews = model.items.map { _ in
             let view = makeItemView()
-            view.addTarget(self, action: #selector(itemTapped(_:)), for: .touchUpInside)
+            view.addTarget(self, action: #selector(itemTapped(_:event:)), for: .touchUpInside)
             itemsContainer.addSubview(view)
             return view
         }
 
         if model.more != nil {
             let view = makeItemView()
-            view.addTarget(self, action: #selector(moreTapped), for: .touchUpInside)
+            view.addTarget(self, action: #selector(moreTapped(_:event:)), for: .touchUpInside)
             itemsContainer.addSubview(view)
             moreView = view
         } else {
@@ -1184,7 +1227,7 @@ public final class TeroTabBar: UIView {
 
         if model.action != nil {
             let view = makeItemView()
-            view.addTarget(self, action: #selector(actionTapped), for: .touchUpInside)
+            view.addTarget(self, action: #selector(actionTapped(_:event:)), for: .touchUpInside)
             itemsContainer.addSubview(view)
             actionView = view
         } else {
@@ -1566,16 +1609,18 @@ public final class TeroTabBar: UIView {
             .min { distance(to: $0) < distance(to: $1) }
     }
 
-    @objc private func itemTapped(_ sender: TeroTabItemView) {
-        guard let index = itemViews.firstIndex(of: sender) else { return }
+    @objc private func itemTapped(_ sender: TeroTabItemView, event: UIEvent?) {
+        guard let index = itemViews.firstIndex(of: sender), !isHandledByDrag(sender, event: event) else { return }
         onSelectItem?(index)
     }
 
-    @objc private func moreTapped() {
+    @objc private func moreTapped(_ sender: TeroTabItemView, event: UIEvent?) {
+        guard !isHandledByDrag(sender, event: event) else { return }
         onSelectMore?()
     }
 
-    @objc private func actionTapped() {
+    @objc private func actionTapped(_ sender: TeroTabItemView, event: UIEvent?) {
+        guard !isHandledByDrag(sender, event: event) else { return }
         onTriggerAction?()
     }
 }
