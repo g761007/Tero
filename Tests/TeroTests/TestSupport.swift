@@ -268,13 +268,15 @@ class TeroTabBarControllerTestCase: XCTestCase {
     /// 不用 `UIControl.sendActions(for:)`——它會繞經 `UIApplication`，在沒有宿主 App 的
     /// 測試環境下不會派送。改為直接呼叫控制項自己註冊的 target-action，那與真實點擊
     /// 走的是同一條路徑，且一樣只用公開 API。
-    func tapTabBarItem(_ identifier: String, in controller: TeroTabBarController) {
+    ///
+    /// `event` 給 `UIEvent()` 代表這是一次觸控的點擊；nil 是不經過觸控的啟動（例如旁白）。
+    func tapTabBarItem(_ identifier: String, in controller: TeroTabBarController, event: UIEvent? = nil) {
         guard let control = tabBarControl(for: identifier, in: controller) else {
             XCTFail("找不到 \(identifier) 的 Tab 控制項")
             return
         }
         guard control.isEnabled else { return }  // UIKit 不會把觸控送給 disabled 控制項
-        invokeTouchUpInside(on: control)
+        invokeTouchUpInside(on: control, event: event)
     }
 
     /// 略過 `isEnabled` 檢查，直接觸發動作。
@@ -287,11 +289,11 @@ class TeroTabBarControllerTestCase: XCTestCase {
         invokeTouchUpInside(on: control)
     }
 
-    private func invokeTouchUpInside(on control: UIControl) {
+    private func invokeTouchUpInside(on control: UIControl, event: UIEvent? = nil) {
         for target in control.allTargets {
             let actions = control.actions(forTarget: target, forControlEvent: .touchUpInside) ?? []
             for action in actions {
-                _ = (target as AnyObject).perform(Selector(action), with: control)
+                _ = (target as AnyObject).perform(Selector(action), with: control, with: event)
             }
         }
     }
