@@ -30,8 +30,10 @@ jobs:
   verify:
     name: macOS 驗證
     if: github.repository == 'g761007/Tero' || github.event_name == 'workflow_dispatch'
-    runs-on: macos-latest
-    # 各步驟的上限至少是實測最慢值的兩倍，合計 80 分鐘，另留 10 分鐘給 checkout、文字守門與上傳。
+    # 固定映像檔，不用 macos-latest：這裡是唯一驗 Xcode 26（支援的最低版本）的地方，標籤換到
+    # 下一代時不能跟著換掉。這個映像檔退役時要改這一行，並重新決定下面的 SDK 檢查。
+    runs-on: macos-26
+    # 各步驟的上限至少是實測最慢值的兩倍，合計 82 分鐘，另留 8 分鐘給 checkout、文字守門與上傳。
     # job 的上限必須大於各步驟上限的總和：job 逾時會取消剩下的步驟，單一步驟逾時只算那一步失敗，
     # 其他檢查照跑。
     timeout-minutes: 90
@@ -85,7 +87,7 @@ jobs:
         # 原始碼的 fixture App 就連結失敗（actions/runner-images#13135）。README 的 CocoaPods 一節寫了同一條。
         # 只設在這一步：其他檢查用預設的工具鏈。
         if: ${{ !cancelled() && steps.prepared.outcome == 'success' }}
-        timeout-minutes: 5
+        timeout-minutes: 7
         env:
           TOOLCHAINS: com.apple.dt.toolchain.XcodeDefault
         run: ./Scripts/check-podspec.sh

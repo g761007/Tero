@@ -11,6 +11,9 @@
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
+# 摘要會當成合併的依據：shell 裡留著這個變數的話，Objective-C 介面比對會整段跳過而仍然是綠的。
+unset TERO_SKIP_OBJC
+
 if [ $# -gt 0 ]; then
   DEST="$1"
 elif [ -n "${TERO_DESTINATION:-}" ]; then
@@ -42,6 +45,23 @@ done
 HEAD_SHA=$(git rev-parse HEAD)
 clean() { [ "$(git rev-parse HEAD)" = "$HEAD_SHA" ] && [ -z "$(git status --porcelain)" ]; }
 clean && started_clean=1 || started_clean=0
+
+# 摘要要寫出實際用到的機型與 iOS 版本：destination 可以由外面指定，不一定經過
+# resolve-simulator.sh 的版本檢查。
+SIMULATOR=$(xcrun simctl list -j 2>/dev/null | DEST="$DEST" python3 -c '
+import json, os, re, sys
+
+match = re.search(r"\bid=([0-9A-Fa-f-]+)", os.environ["DEST"])
+udid = match.group(1).upper() if match else ""
+data = json.load(sys.stdin)
+models = {t["identifier"]: t["name"] for t in data["devicetypes"]}
+systems = {r["identifier"]: r["name"] for r in data["runtimes"]}
+for runtime, devices in data["devices"].items():
+    for device in devices:
+        if device["udid"] == udid:
+            model = models.get(device.get("deviceTypeIdentifier"), device["name"])
+            print(f"{model}（{systems.get(runtime, runtime)}）")
+' 2>/dev/null)
 
 echo "HEAD:        $HEAD_SHA"
 echo "destination: $DEST"
@@ -81,12 +101,25 @@ report $? "Swift Demo" "$LOGS/swift-demo.log"
 step "4/5 Swift 測試"
 xcodebuild test -scheme Tero -destination "$DEST" > "$LOGS/tests.log" 2>&1
 code=$?
-test_summary=$(grep -E "Executed [0-9]+ tests, with" "$LOGS/tests.log" | tail -1 | sed 's/^[[:space:]]*//')
-echo "$test_summary"
-# 跳過數要看得見：71 個測試用 XCTSkipUnless(isFloatingAvailable) 守著 iOS 26，
-# 在舊 runtime 上會整批跳過而仍然回報 0 failures。
-skipped=$(grep -c "was skipped" "$LOGS/tests.log" 2>/dev/null) || skipped=0
-[ "$skipped" -gt 0 ] && echo "  （跳過 $skipped 個；FloatingGlass 的測試需要 iOS 26+）"
+# 最後一行 Executed 是總數，例如：
+#   Executed 808 tests, with 71 tests skipped and 0 failures (0 unexpected) in …
+# 只有一個時是單數（1 test skipped），沒有跳過時中間那一段不出現。
+test_summary=$(grep -E "Executed [0-9]+ tests?, with" "$LOGS/tests.log" | tail -1 | sed 's/^[[:space:]]*//')
+skipped=$(printf '%s\n' "$test_summary" | sed -nE 's/.* with ([0-9]+) tests? skipped.*/\1/p')
+skipped=${skipped:-0}
+# 跳過就算未通過：71 個測試用 XCTSkipUnless(isFloatingAvailable) 守著 iOS 26，在舊 runtime
+# 上會整批跳過，而 xcodebuild 仍然回報 0 failures、結束碼 0。沒有總數時也一樣，無從得知跑了什麼。
+test_problem=""
+case "$test_summary" in
+  "") test_problem="找不到測試總數" ;;
+  "Executed 0 tests,"*) test_problem="一個測試都沒有跑" ;;
+esac
+[ "$skipped" -gt 0 ] && test_problem="跳過 $skipped 個測試；FloatingGlass 的測試需要 iOS 26+"
+[ -n "$test_summary" ] && echo "$test_summary"
+if [ -n "$test_problem" ]; then
+  echo "  （${test_problem}）"
+  [ $code -eq 0 ] && code=1
+fi
 [ $code -ne 0 ] && grep -E "error:.*\.swift" "$LOGS/tests.log" | head -10
 report $code "Swift 測試" "$LOGS/tests.log"
 
@@ -107,7 +140,8 @@ else
   echo "工作目錄： 有未提交的修改，或執行中途變過——這次結果不能當合併的依據"
 fi
 echo "Xcode：    $(xcodebuild -version | paste -sd ' ' -)"
+echo "模擬器：   ${SIMULATOR:-無法判斷}"
 echo "測試：     ${test_summary:-沒有結果}（跳過 $skipped 個）"
 echo "總時間：   $((SECONDS / 60)) 分 $((SECONDS % 60)) 秒"
-if [ $status -eq 0 ]; then echo "結果：     全部通過"; else echo "結果：     有項目未通過"; fi
+if [ $status -eq 0 ]; then echo "結果：     全部通過"; else echo "結果：     未通過${test_problem:+（${test_problem}）}"; fi
 exit $status
