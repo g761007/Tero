@@ -2,6 +2,20 @@
 
 Notable changes to Tero, newest first. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and version numbers follow the rules in the README's [API stability](README.md#api-stability) section.
 
+## [2.4.1] - 2026-12-30
+
+### Fixed
+
+Both fixes apply only with `swipeSelectionMode = .drag`, which is off by default. With `.disabled` or `.swipe`, every delegate call and its order are the same as in 2.4.0.
+
+- Dragging to a nearby tab and releasing no longer jumps back to the tab the drag started on. The drag selected the tab under the finger, and then the button that was pressed counted the same release as a tap, because a system button accepts a release up to about 70pt outside its edge. Tabs up to about 140pt wide could jump back even from the middle of the next tab, wider ones when released in its near part.
+- A release is reported to the delegate once. The same second tap also doubled the calls for an ordinary tap, so three things change for an app that uses `.drag`:
+  - Tapping another tab calls `didSelect` only. Before, `didReselect` for the same tab followed at once, so an app that scrolls to the top or pops to the root in `didReselect` did that on every tab change.
+  - Tapping the current tab calls `didReselect` once instead of twice.
+  - A tab that `shouldSelect` rejects is asked about once instead of twice.
+
+  For the same reason, More and a Classic action item no longer open or trigger when the finger was dragged from them to a tab, and releasing over More, a disabled tab or a rejected tab no longer reports `didReselect` for the tab the drag started on.
+
 ## [2.4.0] - 2026-12-30
 
 ### Changed
@@ -93,6 +107,7 @@ FloatingGlass can draw its capsules with a blur instead of Liquid Glass, and giv
 
 First release from this repository.
 
+[2.4.1]: https://github.com/g761007/Tero/compare/2.4.0...2.4.1
 [2.4.0]: https://github.com/g761007/Tero/compare/2.3.0...2.4.0
 [2.3.0]: https://github.com/g761007/Tero/compare/2.2.0...2.3.0
 [2.2.0]: https://github.com/g761007/Tero/compare/2.1.3...2.2.0
