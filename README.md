@@ -766,13 +766,22 @@ configuration.badgeBorderColor = pageBackgroundColor;
 
 ## Development
 
-Run this before merging; it runs the same commands as the five CI jobs:
+Run this before merging; it runs every check that CI runs:
 
 ~~~bash
 ./Scripts/verify-local.sh
 ~~~
 
-CI (`.github/workflows/ci.yml`) runs those five jobs on every push to `main` and on every pull request. Pushes to a fork do not trigger it; to run it there, start it from the Actions tab with Run workflow.
+CI (`.github/workflows/ci.yml`) runs those checks in one macOS job on every push to `main` and on every pull request. A failed check does not stop the ones after it, so one run shows every failure. Pushes to a fork do not trigger it; to run it there, start it from the Actions tab with Run workflow.
+
+**When CI cannot get a machine, a local run is the merge gate.** GitHub sometimes has no macOS runner to give, and the job is cancelled before it starts (the annotation reads `The job was not acquired by Runner of type hosted`). When that happens twice in a row for the same commit, follow these steps. They apply only to branches of this repository: a pull request from a fork waits for CI, because running it locally means running someone else's code on your own Mac.
+
+1. The commit must already contain the latest `main`; if it does not, update the branch first. CI checks the result of merging into `main`, while a local run checks only the commit itself. Clone **that same commit** into a new folder, leave the working tree clean, and run all of `./Scripts/verify-local.sh`. A new folder keeps earlier build products out of the result.
+2. Post the summary it prints at the end on the pull request: commit, Xcode version and result. A summary that says the working tree was not clean does not count.
+3. If everything passed, the commit can be merged and released.
+4. Whoever merged it is responsible for running CI for that commit once GitHub has a machine again. If that run really fails, the failure has to be dealt with.
+
+This covers only a job that never started. **Once any CI run for a commit has started and not passed, a local result cannot be used for that commit**, even if later runs get no machine: find the cause and fix it.
 
 Individual commands:
 
