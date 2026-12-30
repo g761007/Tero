@@ -120,7 +120,7 @@ if [ -n "$test_problem" ]; then
   echo "  （${test_problem}）"
   [ $code -eq 0 ] && code=1
 fi
-[ $code -ne 0 ] && grep -E "error:.*\.swift" "$LOGS/tests.log" | head -10
+[ $code -ne 0 ] && grep -E "\.swift:[0-9:]+ error:" "$LOGS/tests.log" | head -10
 report $code "Swift 測試" "$LOGS/tests.log"
 
 step "5/5 Demo 啟動"
