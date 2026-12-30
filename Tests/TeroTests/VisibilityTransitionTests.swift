@@ -27,27 +27,72 @@ final class VisibilityTransitionTests: TeroTabBarControllerTestCase {
     }
     private func advance(_ seconds: TimeInterval) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
 
+    /// 讓 `CADisplayLink.timestamp` 回傳測試指定的時間，直到這個測試結束。
+    ///
+    /// 可見度動畫以它推算走到哪裡。照真實時間等 0.1 秒的話，主執行緒一卡，
+    /// 量到的就是起點或終點，分不出是機器慢還是動畫沒有中間過程。
+    private func overrideDisplayLinkTime(_ time: @escaping () -> CFTimeInterval) throws {
+        let method = try XCTUnwrap(class_getInstanceMethod(CADisplayLink.self, #selector(getter: CADisplayLink.timestamp)))
+        let block: @convention(block) (CADisplayLink) -> CFTimeInterval = { _ in time() }
+        let original = method_setImplementation(method, imp_implementationWithBlock(block))
+        addTeardownBlock { method_setImplementation(method, original) }
+    }
+
     func test_intermediateGeometryAndProviderProgressThenReverseWithoutJump() throws {
         guard #available(iOS 26, *) else { throw XCTSkip() }
         let provider = PresentationProgressProvider()
         let controller = setup(provider: provider)
+        // 時間由測試撥動，所以長度可以任意。取 1000 秒，真實時間卡上幾秒也不到 1%。
+        let duration: TimeInterval = 1000
+        let configuration = controller.currentConfiguration()
+        configuration.motion.minimizeDuration = duration
+        configuration.motion.restoreDuration = duration
+        controller.applyConfiguration(configuration, animated: false)
+        controller.view.layoutIfNeeded()
         let height = controller.tabBar.bounds.height
-        controller.setTabBarPresentationState(.minimized, animated: true)
-        advance(0.10)
-        let intermediate = controller.tabBar.bounds.height
-        XCTAssertLessThan(intermediate, height)
-        XCTAssertGreaterThan(intermediate, controller.currentConfiguration().floatingGlassAppearance.minimizedHeight)
-        XCTAssertTrue(provider.samples.contains { $0.0 > 0 && $0.0 < 1 })
-        controller.setTabBarPresentationState(.expanded, animated: true)
-        XCTAssertEqual(controller.tabBar.bounds.height, intermediate, accuracy: 1)
-        // restoreDuration 預設 0.22，原本等 0.25 秒只留 30ms 餘裕，而那段 runloop
-        // 還要處理 layout 與 provider 回呼。改成等狀態真的落定——幾何與 provider 進度
-        // 不是同時到的：高度先收斂，provider 還會再收到最後一筆 0。
-        waitUntil("恢復動畫落定") {
-            abs(controller.tabBar.bounds.height - height) < 0.1 && provider.samples.last?.0 == 0
+        let travel = height - configuration.floatingGlassAppearance.minimizedHeight
+
+        var segmentStart = CACurrentMediaTime()
+        var now = segmentStart
+        try overrideDisplayLinkTime { now }
+
+        /// 撥到這一段的 `fraction`，等那個時刻的回報，並確認高度與回報的進度一致。
+        func progress(at fraction: Double, line: UInt = #line) throws -> CGFloat {
+            now = segmentStart + duration * fraction
+            provider.samples = []
+            waitUntil("撥動之後的回報", timeout: 30, line: line) { !provider.samples.isEmpty }
+            let progress = try XCTUnwrap(provider.samples.last?.0, line: line)
+            XCTAssertEqual(controller.tabBar.bounds.height, height - travel * progress, accuracy: 0.5,
+                           "高度跟著同一個進度走", line: line)
+            return progress
         }
+        func eased(_ t: Double) -> CGFloat { CGFloat(t * t * (3 - 2 * t)) }
+
+        controller.setTabBarPresentationState(.minimized, animated: true)
+        for fraction in [0.1, 0.2, 0.3, 0.4] {
+            XCTAssertEqual(try progress(at: fraction), eased(fraction), accuracy: 0.02, "有中間過程，不直接到終點")
+        }
+
+        let intermediate = controller.tabBar.bounds.height
+        let reversedFrom = try progress(at: 0.4)
+        XCTAssertLessThan(intermediate, height)
+        XCTAssertGreaterThan(intermediate, configuration.floatingGlassAppearance.minimizedHeight)
+
+        // 反轉的當下與接手的第一格，時間都還沒前進，位置就不該動。
+        segmentStart = CACurrentMediaTime()
+        provider.samples = []
+        controller.setTabBarPresentationState(.expanded, animated: true)
+        XCTAssertEqual(controller.tabBar.bounds.height, intermediate, accuracy: 0.01)
+        XCTAssertEqual(try XCTUnwrap(provider.samples.last?.0), reversedFrom, accuracy: 0.001)
+        XCTAssertEqual(try progress(at: 0), reversedFrom, accuracy: 0.001)
+        XCTAssertEqual(controller.tabBar.bounds.height, intermediate, accuracy: 0.01)
+
+        for fraction in [0.1, 0.2, 0.3, 0.4] {
+            XCTAssertEqual(try progress(at: fraction), reversedFrom * (1 - eased(fraction)), accuracy: 0.02,
+                           "從反轉的位置一路走回去")
+        }
+        XCTAssertEqual(try progress(at: 1.1), 0)
         XCTAssertEqual(controller.tabBar.bounds.height, height, accuracy: 0.1)
-        XCTAssertEqual(provider.samples.last?.0, 0)
     }
 
     func test_minimizeAndSelectionResizeFinishOnSameItem() throws {

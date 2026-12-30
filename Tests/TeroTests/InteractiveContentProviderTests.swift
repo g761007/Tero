@@ -157,27 +157,54 @@ final class InteractiveContentProviderTests: TeroTabBarControllerTestCase {
         XCTAssertEqual(values.last, 1)
     }
 
+    /// 動畫的時間由測試一格一格推進，所以取樣與中斷必定落在同一個時刻，機器再慢也一樣。
+    ///
+    /// 讓動畫照真實時間跑、再拿「最後一次回報」當中斷前的位置，量到的是主執行緒卡了多久：
+    /// 回報停住的那段時間動畫仍在前進，中斷時的位置本來就會比最後一次回報更遠。
     func test_interruptionContinuesWithoutJumping() {
         let interactive = InteractiveProvider()
         let controller = makeProviderController(providers: [1: interactive], tabCount: 4) {
             $0.motion.selectionResponse = 1.2
         }
-        interactive.reset()
+        let frame: CFTimeInterval = 1.0 / 60
+        window.layer.timeOffset = window.layer.convertTime(CACurrentMediaTime(), from: nil)
+        window.layer.speed = 0
+
+        /// 把動畫推進 `interval`，回傳推進之後才回報的進度。
+        func progress(afterAdvancing interval: CFTimeInterval) -> CGFloat? {
+            window.layer.timeOffset += interval
+            CATransaction.flush()
+            interactive.reset()
+            waitUntil("推進之後的回報", timeout: 30) { !interactive.progresses.isEmpty }
+            return interactive.progresses.last
+        }
 
         controller.selectTab(withIdentifier: "t1", animated: true)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.25))
-        guard let midway = interactive.progresses.last else { return XCTFail("轉場途中沒有回報") }
-        XCTAssertGreaterThan(midway, 0)
-        XCTAssertLessThan(midway, 1)
+        let incoming = (0..<15).compactMap { _ in progress(afterAdvancing: frame) }
+        guard incoming.count == 15, let midway = incoming.last else { return XCTFail("轉場途中沒有回報") }
+        XCTAssertGreaterThan(midway, 0.2)
+        XCTAssertLessThan(midway, 0.8)
+        let largestStep = zip(incoming.dropFirst(), incoming).map { $0 - $1 }.max() ?? 0
 
+        interactive.reset()
         controller.selectTab(withIdentifier: "t3", animated: true)
-        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
 
-        guard let afterInterrupt = interactive.progresses.first(where: { _ in true }) else { return XCTFail() }
-        _ = afterInterrupt
-        // 接手的那一段從畫面上的狀態繼續：不會先跳回 0 或 1 再走。
-        let firstAfter = interactive.progresses.last!
-        XCTAssertLessThanOrEqual(firstAfter, midway + 0.05, "被中斷的一格往 0 走，不會先往上跳")
+        // 時間沒有前進，位置就不該動：不論是中斷當下，還是接手那一段的第一次回報。
+        XCTAssertFalse(interactive.progresses.isEmpty, "中斷當下就要回報")
+        for value in interactive.progresses {
+            XCTAssertEqual(value, midway, accuracy: 0.001, "接手的那一段從畫面上的狀態繼續")
+        }
+        guard var previous = progress(afterAdvancing: 0) else { return }
+        XCTAssertEqual(previous, midway, accuracy: 0.001, "接手的那一段從畫面上的狀態繼續")
+
+        // 之後一路往 0 走。這一段的距離比上一段短，一格不會走得比上一段最快的一格還多。
+        for _ in 0..<30 {
+            guard let next = progress(afterAdvancing: frame) else { return }
+            XCTAssertLessThanOrEqual(next, previous, "被中斷的一格往 0 走，不會往上跳")
+            XCTAssertLessThanOrEqual(previous - next, largestStep, "一格之內不會往下跳")
+            previous = next
+        }
+        XCTAssertLessThan(previous, midway / 2, "接手的那一段真的在往 0 走")
     }
 
     func test_animatedFlagReflectsWhetherTheSegmentIsAnimating() {
