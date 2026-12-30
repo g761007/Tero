@@ -28,7 +28,21 @@ final class FloatingGlassMaterialTests: TeroTabBarControllerTestCase {
         return controller
     }
 
-    private func advance(_ seconds: TimeInterval) { RunLoop.current.run(until: Date().addingTimeInterval(seconds)) }
+    /// 開始最小化，在途中的幾個時刻停下來做 `check`。`minimizeDuration` 要是 `DisplayLinkClock.duration`。
+    private func stopWhileMinimizing(_ controller: TeroTabBarController, check: () throws -> Void) throws {
+        let clock = try overrideDisplayLinkTime()
+        var height = try tabsCapsule(in: controller).bounds.height
+        clock.beginSegment()
+        controller.setTabBarPresentationState(.minimized, animated: true)
+        for fraction in [0.25, 0.5, 0.75] {
+            let progress = try newValue(of: { controller.tabBar.minimizationProgress }, after: { clock.move(to: fraction) })
+            XCTAssertEqual(progress, DisplayLinkClock.eased(fraction), accuracy: 0.02, "停在途中")
+            let current = try tabsCapsule(in: controller).bounds.height
+            XCTAssertLessThan(current, height, "膠囊真的在縮小")
+            height = current
+            try check()
+        }
+    }
 
     private func tabsCapsule(in controller: TeroTabBarController) throws -> UIVisualEffectView {
         let control = try XCTUnwrap(tabBarControl(for: "t0", in: controller))
@@ -273,19 +287,18 @@ final class FloatingGlassMaterialTests: TeroTabBarControllerTestCase {
 
     func test_rim_followsTheCapsuleWhileItMinimizes() throws {
         guard #available(iOS 26, *) else { throw XCTSkip("需要 iOS 26") }
-        let controller = makeFloatingController(configure: configureRim)
+        let controller = makeFloatingController {
+            self.configureRim($0)
+            $0.motion.minimizeDuration = DisplayLinkClock.duration
+        }
 
-        controller.setTabBarPresentationState(.minimized, animated: true)
-        advance(0.1)
-        let progress = controller.tabBar.minimizationProgress
-        XCTAssertGreaterThan(progress, 0)
-        XCTAssertLessThan(progress, 1)
-
-        for capsule in [try tabsCapsule(in: controller), try actionCapsule(in: controller)] {
-            let rim = try XCTUnwrap(rim(in: capsule))
-            XCTAssertEqual(rim.frame, capsule.contentView.bounds)
-            XCTAssertEqual(rim.edgeCornerRadius, capsule.layer.cornerRadius, accuracy: 0.01)
-            XCTAssertEqual(rim.mask?.frame, rim.bounds)
+        try stopWhileMinimizing(controller) {
+            for capsule in [try tabsCapsule(in: controller), try actionCapsule(in: controller)] {
+                let rim = try XCTUnwrap(rim(in: capsule))
+                XCTAssertEqual(rim.frame, capsule.contentView.bounds)
+                XCTAssertEqual(rim.edgeCornerRadius, capsule.layer.cornerRadius, accuracy: 0.01)
+                XCTAssertEqual(rim.mask?.frame, rim.bounds)
+            }
         }
     }
 
@@ -374,22 +387,21 @@ final class FloatingGlassMaterialTests: TeroTabBarControllerTestCase {
 
     func test_shadow_followsTheCapsulesWhileTheyMinimize() throws {
         guard #available(iOS 26, *) else { throw XCTSkip("需要 iOS 26") }
-        let controller = makeFloatingController(configure: configureShadow)
+        let controller = makeFloatingController {
+            self.configureShadow($0)
+            $0.motion.minimizeDuration = DisplayLinkClock.duration
+        }
 
-        controller.setTabBarPresentationState(.minimized, animated: true)
-        advance(0.1)
-        let progress = controller.tabBar.minimizationProgress
-        XCTAssertGreaterThan(progress, 0)
-        XCTAssertLessThan(progress, 1)
-
-        let tabs = try tabsCapsule(in: controller)
-        let action = try actionCapsule(in: controller)
-        let shadow = try XCTUnwrap(shadow(in: controller))
-        let expected = tabs.convert(tabs.bounds, to: shadow).union(action.convert(action.bounds, to: shadow))
-        let actual = try XCTUnwrap(shadow.layer.shadowPath?.boundingBoxOfPath)
-        XCTAssertEqual(actual.minX, expected.minX, accuracy: 0.01)
-        XCTAssertEqual(actual.maxX, expected.maxX, accuracy: 0.01)
-        XCTAssertEqual(actual.height, expected.height, accuracy: 0.01)
+        try stopWhileMinimizing(controller) {
+            let tabs = try tabsCapsule(in: controller)
+            let action = try actionCapsule(in: controller)
+            let shadow = try XCTUnwrap(shadow(in: controller))
+            let expected = tabs.convert(tabs.bounds, to: shadow).union(action.convert(action.bounds, to: shadow))
+            let actual = try XCTUnwrap(shadow.layer.shadowPath?.boundingBoxOfPath)
+            XCTAssertEqual(actual.minX, expected.minX, accuracy: 0.01)
+            XCTAssertEqual(actual.maxX, expected.maxX, accuracy: 0.01)
+            XCTAssertEqual(actual.height, expected.height, accuracy: 0.01)
+        }
     }
 
     /// 一開始沒有陰影，執行中才打開：path 要立刻畫出來，不能等下一次碰巧的排版。
