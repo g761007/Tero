@@ -236,18 +236,75 @@ final class SelectionProgressTests: TeroTabBarControllerTestCase {
         XCTAssertNotEqual(icon.transform, .identity, "接手選取的 Icon 在轉場中帶著縮放")
     }
 
-    func test_interruptionContinuesFromTheCurrentProgress() {
-        let controller = makeIconController(tabCount: 4)
+    func test_interruptionContinuesFromTheCurrentProgress() throws {
+        let controller = makeIconController(tabCount: 4) {
+            $0.motion.selectionResponse = 1.2
+        }
+        func progress() -> CGFloat? { itemView("t2", in: controller)?.selectionProgress }
+        // 停住 layer 的時間，由測試一格一格推進，取樣與中斷才會是同一個時刻。
+        let layer: CALayer = window.layer
+        layer.timeOffset = layer.convertTime(CACurrentMediaTime(), from: nil)
+        layer.speed = 0
+        addTeardownBlock {
+            layer.speed = 1
+            layer.timeOffset = 0
+        }
+        func nextFrame() throws -> CGFloat {
+            try newValue(of: progress, after: {
+                CATransaction.flush()  // 剛加上的動畫先提交，才會從推進之前的時刻起跑
+                layer.timeOffset += 1.0 / 60
+                CATransaction.flush()
+            })
+        }
 
-        runPartway(controller)
-        guard let midway = itemView("t2", in: controller)?.selectionProgress else { return XCTFail() }
-        XCTAssertGreaterThan(midway, 0)
+        controller.selectTab(withIdentifier: "t2", animated: true)
+        var midway: CGFloat = 0
+        var largestStep: CGFloat = 0
+        for _ in 0..<15 {
+            let next = try nextFrame()
+            largestStep = max(largestStep, next - midway)
+            midway = next
+        }
+        XCTAssertGreaterThan(midway, 0.2)
+        XCTAssertLessThan(midway, 0.8)
 
         controller.selectTab(withIdentifier: "t3", animated: true)
 
-        // 被中斷的那一格從當下的值往 0 走，不會先跳回 1 或 0。
-        guard let afterInterrupt = itemView("t2", in: controller)?.selectionProgress else { return XCTFail() }
-        XCTAssertEqual(afterInterrupt, midway, accuracy: 0.05, "接手的那一段從畫面上的狀態繼續")
+        // 被中斷的那一格從當下的值往 0 走，不會先跳回 1 或 0。時間沒有前進，值就不該動。
+        XCTAssertEqual(try XCTUnwrap(progress()), midway, accuracy: 0.001, "接手的那一段從畫面上的狀態繼續")
+
+        // 剩下的距離只有 `midway` 那麼長，每一格也照比例變短。
+        var previous = midway
+        for _ in 0..<15 {
+            let next = try nextFrame()
+            XCTAssertLessThan(next, previous, "一路往 0 走")
+            XCTAssertLessThanOrEqual(previous - next, largestStep * midway + 0.001, "一格之內不會往下跳")
+            previous = next
+        }
+    }
+
+    /// 其他測試停住時間來取樣；這一個用真實時鐘跑完整段，所以只檢查不論機器快慢都成立的事。
+    func test_selectionRunsToTheEndOnTheRealClock() {
+        let response: TimeInterval = 0.5
+        let controller = makeIconController {
+            $0.motion.selectionResponse = response
+            $0.motion.selectionDampingRatio = 1  // 不過衝，進度才只會往前
+        }
+        CATransaction.flush()
+        let start = CACurrentMediaTime()
+        controller.selectTab(withIdentifier: "t2", animated: true)
+
+        var previous: CGFloat = 0
+        waitUntil("走到終點", timeout: 30) {
+            guard let arriving = itemView("t2", in: controller)?.selectionProgress,
+                  let leaving = itemView("t0", in: controller)?.selectionProgress else { return false }
+            let angle = 2 * Double.pi / response * (CACurrentMediaTime() - start)
+            XCTAssertGreaterThanOrEqual(arriving, previous, "一路往同一個方向")
+            XCTAssertLessThanOrEqual(arriving, CGFloat(1 - (1 + angle) * exp(-angle)) + 0.01, "不會走得比時間快")
+            XCTAssertEqual(leaving, 1 - arriving, accuracy: 0.001, "舊選取同步往下走")
+            previous = arriving
+            return arriving == 1
+        }
     }
 
     func test_transitionEventuallySettlesAtExactlyZeroAndOne() {
